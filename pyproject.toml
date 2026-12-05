@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sgal"
+version = "0.1.0"
+description = "Seleção de amostras por grafos de cena em ciclos de aprendizado ativo (somente seleção)"
+requires-python = ">=3.9"
+dependencies = ["numpy>=1.22", "torch>=2.0", "torchvision>=0.15", "Pillow>=9.0"]
+
+[project.optional-dependencies]
+plots = ["matplotlib>=3.5"]
+parquet = ["pandas", "pyarrow"]
+vg = ["ijson"]
+sgg = ["gdown"]
+test = ["pytest", "matplotlib"]
+
+[tool.setuptools.packages.find]
+include = ["sgal*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

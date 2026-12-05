@@ -1,0 +1,18 @@
+Confianças alinhadas por quantis à distribuição de reltr (mesmo dataset, ajuste com 50 melhores arestas por imagem). Os limiares valem na escala de reltr.
+                          coco/reltr     coco/egtr  vg100k/reltr   vg100k/egtr     gqa/reltr
+images                        118287        118287        108077        108077        148854
+empty_graphs_%                 0.000         0.000         0.000         0.000         0.000
+rel/img                       74.854       100.000        74.255       100.000        74.429
+obj/img                       46.410        45.683        46.015        45.616        46.133
+conf_median                    0.001         0.000         0.001         0.000         0.001
+conf_p95                       0.294         0.234         0.301         0.240         0.298
+edges>=tau+_%                  0.084         0.063         0.089         0.066         0.086
+edges_in_band_%                0.753         0.564         0.770         0.572         0.762
+img_max>=tau+_%                4.977         5.100         5.189         5.296         5.049
+eligible_%                    30.526        32.500        31.134        32.865        30.822
+g+_%                           4.977         5.100         5.189         5.296         5.049
+g-_%                          29.313        31.484        29.743        31.856        29.489
+pred_entropy                   0.555         0.556         0.558         0.554         0.557
+pred_gini                      0.865         0.863         0.863         0.864         0.864
+sig_singletons_%              32.812        27.356        35.187        27.706        33.419
+plural_potential_%            99.069        99.456        98.856        99.395        99.156

@@ -1,0 +1,6 @@
+Origem: https://github.com/DietrichGebert/ponytail (licença MIT, ver LICENSE nesta pasta)
+Commit copiado: ebd8654c2c627f721eb8f9c0d1bd4090a29f9e10 (2026-11-22), versão 5.3.3
+Copiados sem alteração: skills/ponytail, ponytail-review, ponytail-audit, ponytail-debt, ponytail-gain e ponytail-help
+(em .claude/skills/) e AGENTS.md (na raiz do repositório).
+Não copiados: hooks/, plugins, comandos para outros agentes, benchmarks e testes do projeto original.
+Para atualizar, comparar com o commit acima antes de substituir os arquivos.

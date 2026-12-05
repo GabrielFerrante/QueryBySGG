@@ -1,0 +1,427 @@
+"""Entendimento das distribuições de cada dataset e das confianças dos grafos de cena.
+
+Duas funções principais:
+
+``analyze_dataset``
+    Estatísticas do próprio dataset (sem grafos): tamanho, legendas por imagem, comprimento
+    das legendas e dimensões das imagens (em amostra).
+
+``analyze_graph_store``
+    Estatísticas dos grafos gerados por um SGG sobre um dataset:
+
+    * objetos e arestas por imagem;
+    * distribuição das confianças das arestas e da maior confiança por imagem;
+    * posição dos limiares (``tau_plus`` e faixa de g-) nessas distribuições,
+      isto é, que fração das arestas e das imagens cai em cada região;
+    * elegibilidade sob a regra g+/g- e varredura de ``tau_plus`` (fração do pool que
+      permanece elegível), incluindo a "zona morta" das imagens com arestas, mas sem subgrafo;
+    * distribuição de predicados (cauda longa) e de assinaturas (singletons, concentração);
+    * potencial de pluralização: quanto das relações principais se repete entre imagens.
+
+``compare_reports`` e ``plot_*`` organizam vários pares (dataset, SGG) lado a lado.
+"""
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, field, replace
+from typing import Dict, List, Optional, Sequence
+
+import numpy as np
+
+from .graphs import SceneGraphStore
+from .subgraphs import ROLE_MINUS, ROLE_PLUS, SubgraphConfig, build_subgraph_index
+
+QUANTILES = (0.01, 0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95, 0.99)
+
+
+# ---------------------------------------------------------------------- utilidades
+def _f(x) -> float:
+    return float(x)
+
+
+def _quant(x: np.ndarray, qs=QUANTILES) -> Dict[str, float]:
+    if x.size == 0:
+        return {f"p{q * 100:g}": float("nan") for q in qs}
+    v = np.quantile(x, qs)
+    return {f"p{q * 100:g}": _f(a) for q, a in zip(qs, v)}
+
+
+def _describe(x: np.ndarray) -> Dict[str, float]:
+    if x.size == 0:
+        return {"n": 0, "mean": float("nan"), "std": float("nan"), "min": float("nan"), "max": float("nan"),
+                **_quant(x)}
+    return {"n": int(x.size), "mean": _f(x.mean()), "std": _f(x.std()), "min": _f(x.min()), "max": _f(x.max()),
+            **_quant(x)}
+
+
+def gini(counts: np.ndarray) -> float:
+    """Coeficiente de Gini de uma distribuição de contagens (0 = uniforme, 1 = concentrada)."""
+    c = np.sort(np.asarray(counts, dtype=np.float64))
+    c = c[c >= 0]
+    n = c.size
+    if n == 0 or c.sum() == 0:
+        return float("nan")
+    return _f((2 * np.arange(1, n + 1) - n - 1).dot(c) / (n * c.sum()))
+
+
+def norm_entropy(counts: np.ndarray) -> float:
+    """Entropia normalizada pelo logaritmo do número de classes presentes (0 a 1)."""
+    c = np.asarray(counts, dtype=np.float64)
+    c = c[c > 0]
+    if c.size < 2:
+        return float("nan")
+    p = c / c.sum()
+    return _f(-(p * np.log(p)).sum() / np.log(c.size))
+
+
+def head_size(counts: np.ndarray, mass: float = 0.8) -> int:
+    """Menor número de classes que concentra ``mass`` das ocorrências."""
+    c = np.sort(np.asarray(counts, dtype=np.float64))[::-1]
+    if c.sum() == 0:
+        return 0
+    return int(np.searchsorted(np.cumsum(c) / c.sum(), mass) + 1)
+
+
+def eligibility_fast(conf: np.ndarray, rel_ptr: np.ndarray, valid: np.ndarray, tau_plus: float, band_width: float,
+                     gminus_min: Optional[float] = None, gminus_max: Optional[float] = None) -> Dict[str, float]:
+    """Contagem vetorizada de imagens com g+, g- e elegíveis (mesma regra de ``subgraphs``)."""
+    n_rel = np.diff(rel_ptr)
+    ok = valid & (n_rel > 0)
+    nz = np.flatnonzero(ok)
+    tau_low = round(tau_plus - band_width, 12)                # mesmo arredondamento de SubgraphConfig.tau_low
+    single_min = tau_low if gminus_min is None and gminus_max is None else 0.0     # faixa livre: sem limiar
+    lo = tau_low if gminus_min is None else gminus_min
+    hi = tau_plus if gminus_max is None else min(gminus_max, tau_plus)        # a varredura pode baixar tau+
+    if nz.size == 0:
+        z = {"with_gplus": 0, "with_gminus": 0, "with_both": 0, "eligible": 0}
+        return {**z, "n_images": int(valid.size), "dead_zone": 0, "eligible_frac": 0.0}
+    starts = rel_ptr[nz]
+    mx = np.maximum.reduceat(conf, starts)
+    n_band = np.add.reduceat(((conf >= lo) & (conf < hi)).astype(np.int64), starts)
+    single = n_rel[nz] == 1
+    has_plus = np.where(single, mx >= single_min, mx >= tau_plus)
+    has_minus = (~single) & (n_band > 0)
+    elig = has_plus | has_minus
+    return {"n_images": int(valid.size), "with_gplus": int(has_plus.sum()), "with_gminus": int(has_minus.sum()),
+            "with_both": int((has_plus & has_minus).sum()), "eligible": int(elig.sum()),
+            "eligible_frac": _f(elig.sum() / valid.size), "dead_zone": int((~elig).sum())}
+
+
+# ---------------------------------------------------------------------- relatório
+@dataclass
+class DistributionReport:
+    dataset: str
+    sgg: str
+    cfg: Dict
+    data: Dict
+    arrays: Dict[str, np.ndarray] = field(default_factory=dict, repr=False)
+
+    def to_dict(self) -> Dict:
+        return {"dataset": self.dataset, "sgg": self.sgg, "cfg": self.cfg, **self.data}
+
+    def save_json(self, path: str) -> None:
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        with open(path, "w") as f:
+            json.dump(self.to_dict(), f, indent=2, default=lambda o: None if o != o else str(o))
+
+    def kpis(self) -> Dict[str, float]:
+        d = self.data
+        c, e = d["confidence"], d["eligibility"]
+        n = max(d["counts"]["n_images"], 1)
+        return {
+            "images": d["counts"]["n_images"], "empty_graphs_%": 100 * d["counts"]["frac_empty"],
+            "rel/img": d["counts"]["relations_per_image"]["mean"], "obj/img": d["counts"]["objects_per_image"]["mean"],
+            "conf_median": c["edges"]["p50"], "conf_p95": c["edges"]["p95"],
+            "edges>=tau+_%": 100 * c["frac_edges_ge_tau_plus"], "edges_in_band_%": 100 * c["frac_edges_in_band"],
+            "img_max>=tau+_%": 100 * c["frac_images_max_ge_tau_plus"],
+            "eligible_%": 100 * e["eligible_frac"], "g+_%": 100 * e["with_gplus"] / n, "g-_%": 100 * e["with_gminus"] / n,
+            "pred_entropy": d["predicates"]["norm_entropy"], "pred_gini": d["predicates"]["gini"],
+            "sig_singletons_%": 100 * d["signatures"]["singleton_share"],
+            "plural_potential_%": 100 * d["signatures"]["plural_potential"],
+        }
+
+    def to_text(self) -> str:
+        k = self.kpis()
+        lo, hi = self.cfg["gminus_range"]
+        lines = [f"== {self.dataset} / {self.sgg}  (tau+={self.cfg['tau_plus']:g}, faixa g-=[{lo:g}, {hi:g}))"]
+        lines += [f"  {n:22s} {v:10.3f}" if isinstance(v, float) else f"  {n:22s} {v:10d}" for n, v in k.items()]
+        return "\n".join(lines)
+
+
+def analyze_graph_store(store: SceneGraphStore, cfg: Optional[SubgraphConfig] = None,
+                        n_bins: int = 20, sweep: Sequence[float] = (0.5, 0.6, 0.7, 0.8, 0.9, 0.95),
+                        top_predicates: int = 15) -> DistributionReport:
+    """Resume as distribuições dos grafos e das confianças de um ``SceneGraphStore``."""
+    cfg = cfg or SubgraphConfig()
+    cfg.validate()
+    m = len(store)
+    n_rel, n_obj = store.n_rel_per_image(), store.n_obj_per_image()
+    valid = store.valid
+    data: Dict = {}
+    arrays: Dict[str, np.ndarray] = {}
+    data["counts"] = {
+        "n_images": m, "n_valid": int(valid.sum()), "n_invalid": int((~valid).sum()),
+        "frac_empty": _f(((n_rel == 0) & valid).sum() / max(m, 1)),
+        "objects_per_image": _describe(n_obj[valid].astype(np.float64)),
+        "relations_per_image": _describe(n_rel[valid].astype(np.float64)),
+    }
+    arrays["rel_per_image"] = n_rel
+    edges_ptr = store.rel_ptr
+    bins = np.linspace(0.0, 1.0, n_bins + 1)
+    conf = store.confidences()
+    (lo, hi), tp = cfg.gminus_range, cfg.tau_plus
+    has = (n_rel > 0) & valid
+    starts = edges_ptr[:-1][has]
+    mx = np.maximum.reduceat(conf, starts) if starts.size else np.zeros(0)
+    mn = np.minimum.reduceat(conf, starts) if starts.size else np.zeros(0)
+    data["confidence"] = {
+        "edges": _describe(conf), "image_max": _describe(mx), "image_min": _describe(mn),
+        "hist_edges": np.histogram(conf, bins=bins)[0].astype(int).tolist(),
+        "hist_image_max": np.histogram(mx, bins=bins)[0].astype(int).tolist(),
+        "bins": bins.tolist(),
+        "frac_edges_ge_tau_plus": _f((conf >= tp).mean()) if conf.size else float("nan"),
+        "frac_edges_in_band": _f(((conf >= lo) & (conf < hi)).mean()) if conf.size else float("nan"),
+        "frac_edges_below_band": _f((conf < lo).mean()) if conf.size else float("nan"),
+        "percentile_rank_tau_plus": _f((conf < tp).mean() * 100) if conf.size else float("nan"),
+        "percentile_rank_tau_low": _f((conf < lo).mean() * 100) if conf.size else float("nan"),
+        "frac_images_max_ge_tau_plus": _f((mx >= tp).sum() / max(m, 1)),
+        "frac_images_max_in_band": _f(((mx >= lo) & (mx < hi)).sum() / max(m, 1)),
+    }
+    arrays["conf"] = conf
+    free = (cfg.gminus_min, cfg.gminus_max)
+    data["eligibility"] = eligibility_fast(conf, edges_ptr, valid, tp, cfg.band_width, *free)
+    data["eligibility_sweep"] = [
+        {"tau_plus": float(t), **eligibility_fast(conf, edges_ptr, valid, t, cfg.band_width, *free)} for t in sweep]
+
+    # predicados e objetos (arestas de todas as imagens)
+    p_names = store.predicate_names
+    pred = store.a["rel_pred"].astype(np.int64)
+    k_pred = max(len(p_names), int(pred.max()) + 1 if pred.size else 0)
+    cnt = np.bincount(pred, minlength=k_pred)
+    mean_conf = np.divide(np.bincount(pred, weights=conf, minlength=k_pred), cnt,
+                          out=np.full(k_pred, np.nan), where=cnt > 0)
+    order = np.argsort(-cnt)[:top_predicates]
+    nm = lambda i: p_names[i] if i < len(p_names) else str(i)
+    data["predicates"] = {
+        "n_present": int((cnt > 0).sum()), "norm_entropy": norm_entropy(cnt), "gini": gini(cnt),
+        "head_size_80": head_size(cnt, 0.8), "top5_share": _f(np.sort(cnt)[::-1][:5].sum() / max(cnt.sum(), 1)),
+        "top": [{"predicate": nm(int(i)), "count": int(cnt[i]), "share": _f(cnt[i] / max(cnt.sum(), 1)),
+                 "mean_conf": _f(mean_conf[i])} for i in order],
+    }
+    arrays["pred_counts"] = cnt
+    lab = store.a["obj_labels"].astype(np.int64)
+    o_names = store.object_names
+    cnt_o = np.bincount(lab, minlength=max(len(o_names), int(lab.max()) + 1 if lab.size else 0))
+    data["objects"] = {"n_present": int((cnt_o > 0).sum()), "norm_entropy": norm_entropy(cnt_o), "gini": gini(cnt_o),
+                       "head_size_80": head_size(cnt_o, 0.8)}
+
+    # assinaturas (tripla) e potencial de pluralização
+    idx = build_subgraph_index(store, replace(cfg, signature="triple"))
+    ids = idx.sig_ids
+    img_freq = np.bincount(ids, minlength=idx.n_signatures)           # nº de imagens por assinatura
+    elig_rows = np.flatnonzero(idx.eligible)
+    plural = np.zeros(m, dtype=bool)
+    if ids.size:
+        repeated = (img_freq[ids] >= 2).astype(np.float64)
+        n_rep = np.bincount(idx.owner, weights=repeated, minlength=m)
+        n_sig = np.diff(idx.sig_ptr)
+        plural = (n_sig > 0) & (n_rep == n_sig)
+    role_p = np.bincount(ids[(idx.sig_role & ROLE_PLUS) > 0], minlength=idx.n_signatures)
+    role_m = np.bincount(ids[(idx.sig_role & ROLE_MINUS) > 0], minlength=idx.n_signatures)
+    data["signatures"] = {
+        "n_distinct": idx.n_signatures, "n_distinct_gplus": int((role_p > 0).sum()),
+        "n_distinct_gminus": int((role_m > 0).sum()),
+        "singleton_share": _f((img_freq == 1).sum() / max(idx.n_signatures, 1)),
+        "images_per_signature": _describe(img_freq.astype(np.float64)),
+        "gini": gini(img_freq), "top100_share": _f(np.sort(img_freq)[::-1][:100].sum() / max(img_freq.sum(), 1)),
+        "plural_potential": _f(plural[elig_rows].mean()) if elig_rows.size else float("nan"),
+        "plural_potential_note": "fração das imagens elegíveis cujas assinaturas aparecem todas em outra imagem",
+        "summary": idx.summary(),
+        "most_frequent": [{"signature": idx.decode(int(s)), "images": int(img_freq[s])}
+                          for s in np.argsort(-img_freq)[:top_predicates]],
+    }
+    arrays["sig_img_freq"] = img_freq
+    cfg_d = {**vars(cfg), "gminus_range": list(cfg.gminus_range)}
+    return DistributionReport(str(store.meta.get("dataset", "dataset")), str(store.meta.get("sgg", "sgg")),
+                              cfg_d, data, arrays)
+
+
+# ---------------------------------------------------------------------- dataset
+def analyze_dataset(dataset, max_images: Optional[int] = None, seed: int = 0) -> Dict:
+    """Estatísticas do dataset (sem grafos). Por padrão (``max_images=None``) todas as imagens são lidas.
+    Um inteiro limita a análise a uma amostra aleatória reprodutível, útil quando o tamanho da imagem
+    precisa ser obtido abrindo cada arquivo (datasets sem ``image_size``)."""
+    from PIL import Image
+
+    n = len(dataset)
+    rng = np.random.default_rng([seed, 7])
+    if max_images is None or max_images >= n:
+        sample = np.arange(n)
+    else:
+        sample = np.sort(rng.choice(n, size=int(max_images), replace=False))
+    n_caps, words, w_px, h_px, bad = [], [], [], [], 0
+    for i in sample:
+        caps = dataset.captions(int(i))
+        n_caps.append(len(caps))
+        words += [len(c.split()) for c in caps]
+        size = None
+        if hasattr(dataset, "image_size"):
+            size = dataset.image_size(int(i))
+        if not size or not size[0]:
+            try:
+                path = dataset.image_path(int(i))
+                if path:
+                    with Image.open(path) as im:                        # lê só o cabeçalho
+                        size = im.size
+                else:
+                    size = dataset.load_image(int(i)).size
+            except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+                bad += 1
+                size = None
+        if size:
+            w_px.append(size[0]); h_px.append(size[1])
+    w, h = np.asarray(w_px, dtype=np.float64), np.asarray(h_px, dtype=np.float64)
+    nc = np.asarray(n_caps, dtype=np.float64)
+    return {
+        "dataset": getattr(dataset, "name", "dataset"), "n_images": n, "n_sampled": int(sample.size),
+        "captions_per_image": _describe(nc), "frac_without_caption": _f((nc == 0).mean()) if nc.size else float("nan"),
+        "caption_words": _describe(np.asarray(words, dtype=np.float64)),
+        "width_px": _describe(w), "height_px": _describe(h),
+        "megapixels": _describe(w * h / 1e6) if w.size else _describe(w),
+        "aspect_ratio_w_over_h": _describe(w / np.maximum(h, 1)) if w.size else _describe(w),
+        "frac_unreadable_in_sample": _f(bad / max(sample.size, 1)),
+    }
+
+
+_DATASET_ROWS = (
+    ("imagens", lambda r: r["n_images"], "{:d}"),
+    ("imagens analisadas", lambda r: r["n_sampled"], "{:d}"),
+    ("legendas/img (média)", lambda r: r["captions_per_image"]["mean"], "{:.2f}"),
+    ("legendas/img (mediana)", lambda r: r["captions_per_image"]["p50"], "{:.1f}"),
+    ("sem legenda (%)", lambda r: 100 * r["frac_without_caption"], "{:.2f}"),
+    ("palavras/legenda (média)", lambda r: r["caption_words"]["mean"], "{:.1f}"),
+    ("palavras/legenda (mediana)", lambda r: r["caption_words"]["p50"], "{:.0f}"),
+    ("palavras/legenda (p95)", lambda r: r["caption_words"]["p95"], "{:.0f}"),
+    ("largura px (mediana)", lambda r: r["width_px"]["p50"], "{:.0f}"),
+    ("altura px (mediana)", lambda r: r["height_px"]["p50"], "{:.0f}"),
+    ("megapixels (mediana)", lambda r: r["megapixels"]["p50"], "{:.2f}"),
+    ("proporção L/A (mediana)", lambda r: r["aspect_ratio_w_over_h"]["p50"], "{:.2f}"),
+    ("ilegíveis (%)", lambda r: 100 * r["frac_unreadable_in_sample"], "{:.2f}"),
+)
+
+
+def compare_datasets(stats: Dict[str, Dict], csv_path: Optional[str] = None) -> str:
+    """Tabela de texto (e, opcionalmente, CSV) com as estatísticas de vários datasets, uma coluna por rótulo."""
+    if not stats:
+        return ""
+    labels = list(stats)
+    w = max(max(len(l) for l in labels), 12) + 2
+    lines = ["".ljust(28) + "".join(l.rjust(w) for l in labels)]
+    table = []
+    for name, fn, fmt in _DATASET_ROWS:
+        vals = []
+        for l in labels:
+            v = fn(stats[l])
+            vals.append("-" if v is None or (isinstance(v, float) and np.isnan(v)) else fmt.format(int(v) if "d" in fmt else v))
+        table.append([name] + vals)
+        lines.append(name.ljust(28) + "".join(x.rjust(w) for x in vals))
+    if csv_path:
+        import csv
+        with open(csv_path, "w", newline="", encoding="utf-8") as f:
+            wr = csv.writer(f)
+            wr.writerow(["metrica"] + labels)
+            wr.writerows(table)
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------- comparação e gráficos
+def compare_reports(reports: Sequence[DistributionReport]) -> str:
+    """Tabela de texto com os principais indicadores de vários pares (dataset, SGG)."""
+    rows = [(f"{r.dataset}/{r.sgg}", r.kpis()) for r in reports]
+    if not rows:
+        return ""
+    keys = list(rows[0][1])
+    w = max(len(n) for n, _ in rows) + 2
+    out = ["".ljust(22) + "".join(n.rjust(w) for n, _ in rows)]
+    for k in keys:
+        out.append(k.ljust(22) + "".join((f"{v[k]:{w}.3f}" if isinstance(v[k], float) else f"{v[k]:{w}d}") for _, v in rows))
+    return "\n".join(out)
+
+
+def plot_report(report: DistributionReport, out_dir: str) -> List[str]:
+    """Gera PNGs: histograma de confiança com limiares, maior confiança por imagem, varredura de
+    elegibilidade, cauda de predicados e frequência das assinaturas."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    os.makedirs(out_dir, exist_ok=True)
+    d, tp, (lo, hi) = report.data, report.cfg["tau_plus"], report.cfg["gminus_range"]
+    tag = f"{report.dataset}_{report.sgg}"
+    paths = []
+
+    def finish(fig, name):
+        p = os.path.join(out_dir, f"{tag}_{name}.png")
+        fig.tight_layout(); fig.savefig(p, dpi=140); plt.close(fig); paths.append(p)
+
+    c = d["confidence"]
+    centers = 0.5 * (np.asarray(c["bins"][1:]) + np.asarray(c["bins"][:-1]))
+    fig, ax = plt.subplots(1, 2, figsize=(10, 3.6))
+    for a, key, title in ((ax[0], "hist_edges", "confiança das arestas"), (ax[1], "hist_image_max", "maior confiança por imagem")):
+        a.bar(centers, c[key], width=centers[1] - centers[0], color="#4C78A8")
+        a.axvline(tp, color="#E45756", ls="--", label=f"tau+ = {tp:g}")
+        a.axvline(lo, color="#F58518", ls="--", label=f"limite inferior g- = {lo:g}")
+        if hi != tp:
+            a.axvline(hi, color="#F58518", ls=":", label=f"limite superior g- = {hi:g}")
+        a.set_yscale("log"); a.set_xlabel("confiança"); a.set_ylabel("contagem (log)"); a.set_title(title)
+    ax[0].legend(fontsize=8)
+    fig.suptitle(f"{report.dataset} / {report.sgg}")
+    finish(fig, "conf_triplet")
+
+    sw = d["eligibility_sweep"]
+    fig, a = plt.subplots(figsize=(5.2, 3.6))
+    t = [s["tau_plus"] for s in sw]
+    for key, lab in (("eligible", "elegíveis"), ("with_gplus", "com g+"), ("with_gminus", "com g-")):
+        a.plot(t, [100 * s[key] / max(s["n_images"], 1) for s in sw], marker="o", label=lab)
+    a.axvline(tp, color="gray", ls=":"); a.set_xlabel("tau+"); a.set_ylabel("% das imagens")
+    a.legend(fontsize=8); a.set_title("elegibilidade")
+    finish(fig, "eligibility_triplet")
+
+    cnt = np.sort(report.arrays["pred_counts"])[::-1]
+    cnt = cnt[cnt > 0]
+    fig, a = plt.subplots(1, 2, figsize=(9, 3.6))
+    a.flat[0].loglog(np.arange(1, cnt.size + 1), cnt, marker=".")
+    a.flat[0].set_xlabel("posto do predicado"); a.flat[0].set_ylabel("arestas"); a.flat[0].set_title("predicados (cauda longa)")
+    f = np.sort(report.arrays["sig_img_freq"])[::-1]
+    f = f[f > 0]
+    a.flat[1].loglog(np.arange(1, f.size + 1), f)
+    a.flat[1].set_xlabel("posto da assinatura (tripla)"); a.flat[1].set_ylabel("imagens"); a.flat[1].set_title("assinaturas")
+    finish(fig, "tails")
+    return paths
+
+
+def plot_comparison(reports: Sequence[DistributionReport], out_path: str) -> str:
+    """Curvas acumuladas (CDF) da confiança das arestas de vários pares (dataset, SGG)."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4))      # esquerda: escala linear, direita: escala log (caudas)
+    tp = lo = None
+    for r in reports:
+        x = np.sort(r.arrays["conf"])
+        if x.size:
+            step = max(x.size // 2000, 1)
+            for a in axes:
+                a.plot(x[::step], np.arange(x.size)[::step] / x.size, label=f"{r.dataset}/{r.sgg}")
+        tp, lo = r.cfg["tau_plus"], r.cfg["gminus_range"][0]
+    for a in axes:
+        if tp is not None:
+            a.axvline(tp, color="gray", ls="--"); a.axvline(lo, color="gray", ls=":")
+        a.set_xlabel("confiança da aresta"); a.set_ylabel("fração acumulada")
+    axes[1].set_xscale("log"); axes[1].set_xlim(1e-6, 1.0); axes[1].set_title("escala logarítmica")
+    axes[0].legend(fontsize=8)
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+    fig.tight_layout(); fig.savefig(out_path, dpi=140); plt.close(fig)
+    return out_path

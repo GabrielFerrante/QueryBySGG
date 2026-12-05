@@ -1,0 +1,17 @@
+# Obrigatórias
+numpy>=1.22
+torch>=2.0
+torchvision>=0.15
+Pillow>=9.0
+
+# Opcionais
+matplotlib>=3.5      # gráficos de sgal.analysis (plot_report, plot_comparison)
+pandas               # manifesto .parquet do LAION (com pyarrow)
+pyarrow
+gdown                # download automático dos pesos (Google Drive). Requer também o git no PATH
+ijson                # leitura em fluxo dos JSON grandes do Visual Genome (menos RAM)
+pytest               # testes
+
+# Exigidas pelos repositórios dos SGG (não pelo sgal):
+#   RelTR : scipy (matcher), matplotlib no demo do repositório   -> https://github.com/yrcong/RelTR
+#   EGTR  : transformers==4.18.0, timm==0.5.4, pytorch-lightning==1.6.4, pycocotools -> https://github.com/naver-ai/egtr
