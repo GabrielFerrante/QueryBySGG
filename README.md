@@ -1,4 +1,4 @@
-# sgal: seleção de amostras por grafos de cena em ciclos de aprendizado ativo
+# QueryBySGG: seleção de amostras por grafos de cena em ciclos de aprendizado ativo
 
 Pacote para simular ciclos de aprendizado ativo em que **nenhum modelo é treinado**. O foco é a etapa de seleção: a cada ciclo, um lote de imagens é escolhido sob um orçamento fixo e o rótulo verdadeiro é revelado após a seleção. Existe uma única base incremental, que cresce a cada ciclo com as imagens rotuladas.
 
