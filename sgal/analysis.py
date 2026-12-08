@@ -29,7 +29,7 @@ from typing import Dict, List, Optional, Sequence
 
 import numpy as np
 
-from .graphs import SceneGraphStore
+from .graphs import SceneGraphStore, rank_within_image
 from .subgraphs import ROLE_MINUS, ROLE_PLUS, SubgraphConfig, build_subgraph_index
 
 QUANTILES = (0.01, 0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95, 0.99)
@@ -189,6 +189,7 @@ def analyze_graph_store(store: SceneGraphStore, cfg: Optional[SubgraphConfig] = 
         "frac_images_max_in_band": _f(((mx >= lo) & (mx < hi)).sum() / max(m, 1)),
     }
     arrays["conf"] = conf
+    arrays["edge_rank"] = rank_within_image(store.rel_owner(), edges_ptr, conf).astype(np.int32)
     free = (cfg.gminus_min, cfg.gminus_max)
     data["eligibility"] = eligibility_fast(conf, edges_ptr, valid, tp, cfg.band_width, *free)
     data["eligibility_sweep"] = [
@@ -424,4 +425,65 @@ def plot_comparison(reports: Sequence[DistributionReport], out_path: str) -> str
     axes[0].legend(fontsize=8)
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     fig.tight_layout(); fig.savefig(out_path, dpi=140); plt.close(fig)
+    return out_path
+
+
+BOX_PERCENTILES = (1, 25, 50, 75, 99)
+
+
+def confidence_box_stats(reports: Sequence[DistributionReport], top_per_image: Optional[int] = 50) -> List[dict]:
+    """Percentis 1, 25, 50, 75 e 99 e média da confiança das arestas de cada par (dataset, SGG).
+
+    Duas populações por par: todas as arestas e as ``top_per_image`` de maior confiança de cada imagem, que é a
+    população usada no ajuste do alinhamento por quantis. Com o alinhamento, os percentis da segunda população coincidem
+    com os do gerador de referência do mesmo dataset (a menos da interpolação entre os nós da grade).
+    """
+    rows = []
+    for r in reports:
+        conf = r.arrays["conf"]
+        pops = [("todas", conf)]
+        if top_per_image:
+            pops.append((f"top{int(top_per_image)}", conf[r.arrays["edge_rank"] < int(top_per_image)]))
+        for name, x in pops:
+            q = np.percentile(x, BOX_PERCENTILES) if x.size else np.full(len(BOX_PERCENTILES), np.nan)
+            rows.append({"dataset": r.dataset, "sgg": r.sgg, "aligned_to": r.cfg.get("aligned_to"), "population": name,
+                         "n": int(x.size), "mean": _f(x.mean()) if x.size else float("nan"),
+                         **{f"p{p}": _f(v) for p, v in zip(BOX_PERCENTILES, q)}})
+    return rows
+
+
+def plot_confidence_boxplot(reports: Sequence[DistributionReport], out_path: str, top_per_image: Optional[int] = 50,
+                            csv_path: Optional[str] = None) -> str:
+    """Box plot da confiança das arestas por par (dataset, SGG), em escala logarítmica.
+
+    Caixa do percentil 25 ao 75, traço na mediana, losango na média e bigodes nos percentis 1 e 99 (sem pontos
+    isolados, que seriam milhões). Um painel por população (ver ``confidence_box_stats``). Valores abaixo de 1e-6 são
+    desenhados em 1e-6, só na figura. Com ``csv_path``, grava os números da figura.
+    """
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    rows = confidence_box_stats(reports, top_per_image)
+    pops = list(dict.fromkeys(r["population"] for r in rows))
+    fig, axes = plt.subplots(1, len(pops), figsize=(1.1 * len(reports) * len(pops) + 3, 4.5), squeeze=False)
+    floor = 1e-6
+    for ax, pop in zip(axes[0], pops):
+        sel = [r for r in rows if r["population"] == pop]
+        stats = [{"label": f"{r['dataset']}/{r['sgg']}", "whislo": max(r["p1"], floor), "q1": max(r["p25"], floor),
+                  "med": max(r["p50"], floor), "q3": max(r["p75"], floor), "whishi": max(r["p99"], floor),
+                  "mean": max(r["mean"], floor), "fliers": []} for r in sel]
+        ax.bxp(stats, showmeans=True, showfliers=False)
+        ax.set_yscale("log"); ax.set_ylim(floor, 1.0)
+        tp, lo = reports[0].cfg["tau_plus"], reports[0].cfg["gminus_range"][0]
+        ax.axhline(tp, color="gray", ls="--", lw=1); ax.axhline(lo, color="gray", ls=":", lw=1)
+        ax.set_title("todas as arestas" if pop == "todas" else f"{pop[3:]} melhores arestas por imagem")
+        ax.set_ylabel("confiança da aresta"); ax.tick_params(axis="x", labelrotation=30)
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+    fig.tight_layout(); fig.savefig(out_path, dpi=140); plt.close(fig)
+    if csv_path:
+        import csv
+        with open(csv_path, "w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=list(rows[0]))
+            w.writeheader(); w.writerows(rows)
     return out_path

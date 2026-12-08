@@ -12,6 +12,10 @@ Disposição em ``base_dir``::
     <base_dir>/RelTR/ckpt/checkpoint0149.pth
     <base_dir>/egtr/                       repositório (naver-ai/egtr)
     <base_dir>/artifacts/egtr_vg/          config.json e checkpoints/epoch=*.ckpt
+    <base_dir>/Pix2Grp_CVPR2024/           repositório (SHTUPLUS/Pix2Grp_CVPR2024)
+    <base_dir>/Pix2Grp_CVPR2024/ckpt/vg_sgg.pth    pesos (Hugging Face, cerca de 920 MB)
+    <base_dir>/Graph-RCNN/                 repositório (jayden118/Graph-RCNN)
+    <base_dir>/Graph-RCNN/ckpt/sg_baseline_ckpt.pth    pesos fornecidos pelo usuário (sem download automático)
 
 Segurança: os repositórios clonados contêm código que será executado e os pesos são pickles. Os
 repositórios são clonados do ramo padrão, sem versão fixa. Para fixar uma versão, preencher ``ref`` em
@@ -65,6 +69,33 @@ SGG_ASSETS: Dict[str, dict] = {
             "page": "https://drive.google.com/file/d/18phcRxbrEI7HqIuM2OLAPuwAF5k3pUC2/view",
         },
     },
+    "pix2grp": {
+        "repo_url": "https://github.com/SHTUPLUS/Pix2Grp_CVPR2024.git",
+        "repo_dir": "Pix2Grp_CVPR2024",
+        "ref": None,
+        "repo_sentinels": ("evaluate.py", "lavis/models/blip_models/blip_rel_det_pgsg.py",
+                           "all_categories_dict/vg/vg_motif_anno/categories_dict.json"),
+        "weights": {
+            "kind": "file",
+            "url": "https://huggingface.co/rj979797/PGSG-CVPR2024/resolve/main/vg_sgg.pth",     # 967.644.081 bytes
+            "dest": "Pix2Grp_CVPR2024/ckpt/vg_sgg.pth",
+            "min_bytes": 900_000_000,
+            "page": "https://huggingface.co/rj979797/PGSG-CVPR2024/tree/main",
+        },
+    },
+    "graphrcnn": {
+        "repo_url": "https://github.com/jayden118/Graph-RCNN.git",
+        "repo_dir": "Graph-RCNN",
+        "ref": None,
+        "repo_sentinels": ("main.py", "lib/scene_parser/parser.py", "configs/sgg_res101_step.yaml"),
+        "weights": {
+            "kind": "file",
+            "manual": True,                                     # sem download automático: o usuário fornece o arquivo
+            "dest": "Graph-RCNN/ckpt/sg_baseline_ckpt.pth",
+            "min_bytes": 500_000_000,                           # o arquivo tem 548.324.606 bytes
+            "page": "https://github.com/jayden118/Graph-RCNN",
+        },
+    },
 }
 
 
@@ -81,6 +112,17 @@ def git_clone(url: str, dest: str, ref: Optional[str] = None) -> None:
         r = subprocess.run(["git", "-C", dest, "checkout", ref], capture_output=True, text=True)
         if r.returncode != 0:
             raise SGGAssetError(f"falha ao selecionar a revisão {ref!r} de {url}: {r.stderr.strip()[-400:]}")
+
+
+def url_download(url: str, out_path: str) -> None:
+    """Baixa ``url`` (HTTPS) para ``out_path`` com a biblioteca padrão, em blocos."""
+    import urllib.error
+    import urllib.request
+    try:
+        with urllib.request.urlopen(url, timeout=60) as r, open(out_path, "wb") as f:
+            shutil.copyfileobj(r, f, 1 << 20)
+    except (urllib.error.URLError, OSError) as e:
+        raise SGGAssetError(f"falha ao baixar {url}: {e}") from e
 
 
 def gdrive_download(file_id: str, out_path: str) -> None:
@@ -196,12 +238,18 @@ def _ensure_weights(name: str, dest: Path, log: Callable[[str], None]) -> Path:
     if dest.exists() and (dest.is_file() or any(dest.iterdir())):
         raise SGGAssetError(f"{dest} existe, mas parece incompleto ou corrompido. Nada foi apagado. "
                             f"Remova ou renomeie para baixar novamente.")
-    log(f"[sgg] pesos de {name} ausentes em {dest}. Baixando do Google Drive ({spec['page']})")
+    if spec.get("manual"):
+        raise SGGAssetError(f"pesos de {name} ausentes em {dest}. Não há download automático: obtenha o arquivo "
+                            f"(ver {spec['page']}) e informe o caminho com --checkpoint.")
+    log(f"[sgg] pesos de {name} ausentes em {dest}. Baixando ({spec['page']})")
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmpdir = Path(tempfile.mkdtemp(prefix=f".dl_{name}_", dir=dest.parent))
     try:
         raw = str(tmpdir / "download.bin")
-        gdrive_download(spec["gdrive_id"], raw)
+        if "url" in spec:
+            url_download(spec["url"], raw)
+        else:
+            gdrive_download(spec["gdrive_id"], raw)
         size = os.path.getsize(raw)
         if _looks_like_html(raw) or size < spec["min_bytes"]:
             raise SGGAssetError(f"o arquivo baixado é inválido ({size} bytes, possivelmente uma página de erro do "

@@ -19,7 +19,8 @@ os pesos. O VG exige ``VG_100K/``, ``VG_100K_2/`` e ``region_descriptions.json``
 Cada item de ``--dataset-stats`` tem a forma ``rótulo=tipo,raiz[,chave=valor,...]``. O rótulo nomeia os arquivos de
 saída e permite repetir o mesmo tipo com opções diferentes. A forma curta ``tipo=raiz`` ainda é aceita.
 
-Saídas em ``--out``: um JSON e PNGs por par (dataset, SGG), ``comparison.txt``, ``confidence_cdf.png`` e, com
+Saídas em ``--out``: um JSON e PNGs por par (dataset, SGG), ``comparison.txt``, ``confidence_cdf.png``,
+``confidence_boxplot.png`` (números em ``confidence_boxplot.csv``) e, com
 ``--dataset-stats``, um JSON por dataset mais ``datasets_comparison.txt`` e ``datasets_comparison.csv``.
 """
 import argparse
@@ -28,7 +29,7 @@ import os
 
 import _common as C
 from sgal.analysis import (analyze_dataset, analyze_graph_store, compare_datasets, compare_reports, plot_comparison,
-                           plot_report)
+                           plot_confidence_boxplot, plot_report)
 from sgal.datasets import build_dataset_from_spec
 from sgal.graphs import QuantileAligner, SceneGraphStore
 
@@ -89,6 +90,8 @@ def main():
     open(os.path.join(a.out, "comparison.txt"), "w", encoding="utf-8").write(table + "\n")
     print(table)
     plot_comparison(reports, os.path.join(a.out, "confidence_cdf.png"))
+    plot_confidence_boxplot(reports, os.path.join(a.out, "confidence_boxplot.png"), top_per_image=a.align_topk or 50,
+                            csv_path=os.path.join(a.out, "confidence_boxplot.csv"))
 
     if a.dataset_stats:
         defaults = {"coco": {"split": a.coco_split, "ann_file": a.coco_ann_file, "image_dir": a.coco_image_dir},

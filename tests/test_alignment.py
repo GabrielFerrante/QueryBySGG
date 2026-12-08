@@ -134,3 +134,23 @@ def test_extra_low_confidence_edges_inflate_the_alignment_unless_top_per_image_i
     big.conf_transform = QuantileAligner.fit(big, ref, top_per_image=10)
     fixed = gplus(big)
     assert inflated > base + 0.03 and abs(fixed - base) < 0.02
+
+
+def test_boxplot_stats_of_aligned_top_edges_match_the_reference(pair, tmp_path):
+    from sgal.analysis import confidence_box_stats, plot_confidence_boxplot
+    ref, low = pair
+    low.conf_transform = QuantileAligner.fit(low, ref, reference_name="reltr", top_per_image=3)
+    try:
+        reps = [analyze_graph_store(ref), analyze_graph_store(low)]
+        rows = {(r["sgg"], r["population"]): r for r in confidence_box_stats(reps, top_per_image=3)}
+        assert rows[("reltr", "todas")]["n"] == ref.a["rel_p_score"].size
+        assert rows[("reltr", "top3")]["n"] < rows[("reltr", "todas")]["n"]
+        for p in ("p1", "p25", "p50", "p75", "p99"):                          # população do ajuste: coincide
+            assert abs(rows[("egtr", "top3")][p] - rows[("reltr", "top3")][p]) < 0.02
+        raw = confidence_box_stats([analyze_graph_store(SceneGraphStore(low.a, low.meta))], top_per_image=3)
+        assert raw[1]["p50"] < rows[("reltr", "top3")]["p50"] / 5                # sem alinhamento, escala bem menor
+        out = plot_confidence_boxplot(reps, str(tmp_path / "b.png"), top_per_image=3, csv_path=str(tmp_path / "b.csv"))
+        assert (tmp_path / "b.png").stat().st_size > 2000 and out.endswith("b.png")
+        assert open(tmp_path / "b.csv", encoding="utf-8").read().count("\n") == 5    # cabeçalho e 4 linhas
+    finally:
+        low.conf_transform = None

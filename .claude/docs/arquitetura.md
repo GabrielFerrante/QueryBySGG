@@ -4,7 +4,7 @@
 
 ```
 dataset (imagens, legendas)
-   |  generate_graphs.py  (RelTR ou EGTR, congelado, uma vez)
+   |  generate_graphs.py  (RelTR, EGTR, Pix2Grp ou Graph R-CNN, congelado, uma vez)
    v
 shards .npz  ->  SceneGraphStore (CSR)
    |  analyze_distributions.py  (distribuições e confianças, escolha de limiares)

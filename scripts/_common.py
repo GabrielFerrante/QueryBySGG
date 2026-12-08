@@ -69,7 +69,9 @@ def ensure_sgg_assets(a, required=(), skip=(), overrides=None, only=None):
     if getattr(a, "no_sgg_check", False):
         os.environ["SGAL_SKIP_SGG_CHECK"] = "1"
     paths = {}
-    for name in SGG_ASSETS:
+    # Sem ``only``, são verificados apenas RelTR e EGTR. Os demais modelos têm pesos de centenas de MB e só são
+    # preparados por quem os usa (generate_graphs.py passa ``only``).
+    for name in (SGG_ASSETS if only is not None else ("reltr", "egtr")):
         if name in skip or (only is not None and name not in only):
             continue
         try:

@@ -2,7 +2,7 @@
 
 Pacote para simular ciclos de aprendizado ativo em que **nenhum modelo é treinado**. O foco é a etapa de seleção: a cada ciclo, um lote de imagens é escolhido sob um orçamento fixo e o rótulo verdadeiro é revelado após a seleção. Existe uma única base incremental, que cresce a cada ciclo com as imagens rotuladas.
 
-O método avaliado é a seleção por grafos de cena informativos. As ablações de penalidade e de assinatura, além de um controle aleatório, são executadas sobre a mesma base inicial para cada semente.
+O método avaliado é a seleção por grafos de cena informativos, explicada em [Algoritmo de seleção](#algoritmo-de-seleção). As ablações de penalidade e de assinatura, além de um controle aleatório, são executadas sobre a mesma base inicial para cada semente.
 
 ## Estrutura
 
@@ -19,7 +19,7 @@ sgal/
   analysis.py      distribuições dos datasets e das confianças
   plots.py         gráficos dos ciclos (curvas, ganho sobre o aleatório, sobreposição)
   datasets/        COCO, LAION (subconjunto) e Visual Genome 100K
-  sgg/             RelTR e EGTR (VG150) e assets.py (clonagem e download automáticos)
+  sgg/             RelTR, EGTR, Pix2Grp e Graph R-CNN (VG150) e assets.py (clonagem e download automáticos)
   testing.py       dados sintéticos e FakeSGG, usados apenas pelos testes
 scripts/           generate_graphs, analyze_distributions, run_experiment, plot_results
 tests/             90 testes (pytest)
@@ -27,15 +27,27 @@ tests/             90 testes (pytest)
 
 ## Instalação
 
+O ambiente padrão é o `sg` (`conda activate sg`), e o segundo é o `egtr-eval`. Os comandos abaixo e os da seção seguinte pressupõem o `sg` ativo.
+
 ```
 pip install -e .            # numpy, torch, torchvision, Pillow
 pip install matplotlib      # gráficos da análise
 pip install pandas pyarrow  # manifesto .parquet do LAION (opcional)
 pip install ijson           # leitura em fluxo dos JSON do Visual Genome (opcional)
 pip install gdown           # download dos pesos de RelTR e EGTR (e git no PATH)
+pip install yacs easydict   # Graph R-CNN
 ```
 
-Os dois modelos de SGG são carregados a partir dos repositórios originais clonados localmente, que trazem dependências próprias: RelTR exige `scipy`, e EGTR exige `transformers==4.18.0`, `timm==0.5.4`, `pytorch-lightning==1.6.4` e `pycocotools`. Por esse conflito de versões, recomenda-se um ambiente separado para a etapa de geração de grafos. A etapa de seleção depende apenas de NumPy.
+Os dois modelos de SGG são carregados a partir dos repositórios originais clonados localmente, que trazem dependências próprias: RelTR exige `scipy`, e EGTR exige `transformers==4.18.0`, `timm==0.5.4`, `pytorch-lightning==1.6.4` e `pycocotools`. Por esse conflito de versões, recomenda-se um ambiente separado para a etapa de geração de grafos. O Pix2Grp (fork do LAVIS) exige Python 3.8, PyTorch 2.0 e `transformers==4.29.2`, também em ambiente próprio. A etapa de seleção depende apenas de NumPy.
+
+O Pix2Grp e o Graph R-CNN estão clonados na raiz do repositório e são aceitos em `--sgg`:
+
+```
+python scripts/generate_graphs.py --sgg pix2grp --repo Pix2Grp_CVPR2024 --checkpoint Pix2Grp_CVPR2024/ckpt/vg_sgg.pth ...
+python scripts/generate_graphs.py --sgg graphrcnn --repo Graph-RCNN --checkpoint ckpt/sg_baseline_ckpt.pth --batch-size 2 ...
+```
+
+O Graph R-CNN (variante `sg_baseline`) usa pesos fornecidos manualmente, exige `yacs` e `easydict` (já instalados no `sg`) e roda no Python e no PyTorch atuais por substitutos injetados em tempo de execução, sem alterar o repositório clonado (ver `.claude/docs/decisoes-e-pendencias.md`).
 
 ## Fluxo de uso
 
@@ -95,7 +107,7 @@ Saídas: `metrics.csv` (uma linha por variante, semente e ciclo), `ledger_<varia
 python scripts/plot_results.py --runs runs/coco_reltr --out figs/coco_reltr --title "COCO, RelTR" --formats png pdf
 ```
 
-Gera uma figura por métrica de seleção (média entre sementes e faixa de um desvio padrão), um painel com todas, a diferença de cobertura para o aleatório (pareada por semente) e a matriz de sobreposição (Jaccard) entre as imagens selecionadas por cada variante. Os dados de cada figura são gravados em CSV (`curves_*.csv`, `gain_cov_all.csv`, `overlap_jaccard.csv`, `final_summary.csv`), de modo que as figuras possam ser refeitas depois. Os gráficos da análise de distribuições são gerados por `analyze_distributions.py` (pasta `plots/` e `confidence_cdf.png`). A pasta `runs/` pode ser regravada com novas figuras a qualquer momento, pois `metrics.csv` e os ledgers contêm tudo o que é necessário.
+Gera uma figura por métrica de seleção (média entre sementes e faixa de um desvio padrão), um painel com todas, a diferença de cobertura para o aleatório (pareada por semente) e a matriz de sobreposição (Jaccard) entre as imagens selecionadas por cada variante. Os dados de cada figura são gravados em CSV (`curves_*.csv`, `gain_cov_all.csv`, `overlap_jaccard.csv`, `final_summary.csv`), de modo que as figuras possam ser refeitas depois. Os gráficos da análise de distribuições são gerados por `analyze_distributions.py` (pasta `plots/`, `confidence_cdf.png` e `confidence_boxplot.png`, este com os números em `confidence_boxplot.csv`). A pasta `runs/` pode ser regravada com novas figuras a qualquer momento, pois `metrics.csv` e os ledgers contêm tudo o que é necessário.
 
 Uso programático:
 
@@ -110,6 +122,110 @@ cycle_batch(ledger, 3)                 # lote aceito no ciclo 3 (kind="selected"
 ledger.unlabeled_indices()             # imagens ainda não rotuladas
 ```
 
+## Algoritmo de seleção
+
+A cada ciclo são escolhidas até `B` imagens (o orçamento) do conjunto não rotulado. O critério é a **novidade das relações** de cada imagem em comparação com a base rotulada e com o lote em construção. A escolha usa apenas os grafos de cena e as contagens de relações, sem modelo treinado e sem acesso aos rótulos das imagens candidatas.
+
+### 1. Preparação das imagens (uma única vez)
+
+Cada aresta de um grafo é uma relação (sujeito, predicado, objeto) com confiança `c`, dada pelo produto das pontuações de sujeito, predicado e objeto. Nos geradores diferentes do RelTR, `c` é levada à escala do RelTR do mesmo dataset por mapeamento de quantis. De cada grafo são extraídos até dois subgrafos:
+
+| subgrafo | arestas | peso de cada aresta |
+|---|---|---|
+| `g+` | todas as arestas com `c >= 0,80` | `c` dividido pela soma das confianças de `g+` |
+| `g-` | apenas uma, a de menor confiança na faixa `[0,60; 0,80)` | 1 |
+
+As demais arestas são ignoradas. Um empate na menor confiança de `g-` é resolvido por um sorteio fixo por imagem. Em um grafo de uma única aresta, ela é `g+` se `c >= 0,60`, e caso contrário é descartada. A imagem é **elegível** quando possui `g+` ou `g-`.
+
+Cada aresta aproveitada recebe uma **assinatura**, que é a tripla de rótulos (por exemplo, `person riding horse`). A **massa** de uma assinatura na imagem é a soma dos pesos das arestas com aquela assinatura, limitada a 1:
+
+```
+m_I(s) = min(1, soma dos pesos das arestas de I com assinatura s)
+```
+
+Exemplo de extração em um grafo com cinco arestas:
+
+| relação | `c` | resultado |
+|---|---|---|
+| person riding horse | 0,92 | `g+`, peso 0,92 / (0,92 + 0,85) = 0,52 |
+| person wearing hat | 0,85 | `g+`, peso 0,85 / (0,92 + 0,85) = 0,48 |
+| horse near fence | 0,70 | ignorada, está na faixa mas não é a de menor confiança |
+| man has head | 0,65 | `g-`, peso 1 |
+| tree behind horse | 0,30 | ignorada, está abaixo da faixa |
+
+### 2. Ganho de novidade e escore
+
+A contagem de uma assinatura soma as massas das imagens da base rotulada (`n_R`) e das imagens já escolhidas para o lote (`n_B`):
+
+```
+n(s) = n_R(s) + n_B(s)
+```
+
+O ganho de novidade usa o número harmônico `H`, com interpolação linear para contagens fracionárias:
+
+```
+H(x)        = H_k + (x - k) / (k + 1),   com k = piso(x), H_0 = 0 e H_k = 1 + 1/2 + ... + 1/k
+ganho_I(s)  = H(n(s) + m_I(s)) - H(n(s))
+escore(I)   = soma de ganho_I(s) sobre as assinaturas distintas de I
+```
+
+Com massa 1 e contagem inteira, o ganho vale `1 / (1 + n(s))`. Uma relação inédita vale 1, uma relação já contada uma vez vale 0,5 e uma já contada nove vezes vale 0,1. Assim, relações repetidas perdem valor sem chegar a zero.
+
+### 3. Montagem do lote
+
+A base inicial é sorteada e é a mesma para todas as variantes de uma semente. Em seguida, cada ciclo segue o procedimento:
+
+```
+n_R <- massas das imagens da base inicial
+para cada ciclo:
+    n_B  <- 0
+    lote <- vazio
+    enquanto o lote tiver menos de B imagens e houver candidata elegível:
+        I*   <- candidata de maior escore, calculado com n = n_R + n_B
+        lote <- lote + I*
+        n_B  <- n_B + massas de I*
+    se o lote tiver menos de B imagens:
+        completar com sorteio entre as imagens inelegíveis
+    aceitas <- balanceamento(lote)                    # etapa opcional
+    o oráculo revela os rótulos das imagens aceitas, que passam à base rotulada
+    n_R <- n_R + massas das imagens aceitas
+```
+
+- Como `n_B` é atualizado a cada escolha, uma imagem que repete relações recém-escolhidas perde posição dentro do mesmo lote.
+- Empates de escore são resolvidos por uma ordem aleatória com semente, sorteada a cada ciclo.
+- Imagens removidas pelo balanceamento não entram em `n_R` e continuam no conjunto não rotulado.
+- A implementação usa o guloso preguiçoso (lazy greedy). Como as contagens só crescem, o escore de uma candidata nunca aumenta, de modo que apenas o topo de uma fila de prioridade precisa ser reavaliado. O lote é igual ao do guloso simples (Minoux, 1978).
+
+### 4. Exemplo numérico
+
+Orçamento de 2 imagens, com `n_R(s1) = 2` e `n_R(s2) = 0`. A imagem `I1` tem `s1` e `s2`, e a imagem `I2` tem apenas `s1`, todas com massa 1.
+
+| passo | imagem | cálculo | escore | escolha |
+|---|---|---|---|---|
+| 1 | `I1` | 1/(1+2) + 1/(1+0) | 1,333 | `I1` |
+| 1 | `I2` | 1/(1+2) | 0,333 | |
+| 2 | `I2` | 1/(1+3), pois `I1` já foi contada em `n_B` | 0,250 | `I2` |
+
+### 5. Garantia teórica
+
+O escore por soma é o ganho marginal da função de cobertura de relações do lote `T`:
+
+```
+F(T) = soma sobre s de [ H(n_R(s) + soma de m_I(s) para I em T) - H(n_R(s)) ]
+```
+
+`F` é monótona e submodular, e por isso o lote guloso alcança pelo menos `(1 - 1/e)` do valor do lote ótimo (Nemhauser, Wolsey e Fisher, 1978). A garantia se refere à cobertura de relações, e não ao desempenho de um modelo treinado com as imagens escolhidas. Ela não se aplica às ablações de escore por média e de regra dura.
+
+### 6. Ablações
+
+- **Escore por média** (`sg_soft_mean`): o escore é a média dos ganhos, e não a soma.
+- **Regra dura** (`sg_hard_triple`): só são pontuadas as imagens em que todas as assinaturas têm `n(s) = 0`. O preenchimento usa apenas imagens inelegíveis, e o lote pode ficar menor que o orçamento.
+- **Vizinhança de 1 salto** (`sg_soft_nbr`): a assinatura inclui, além da tripla, as arestas vizinhas que estão em `g+` ou na faixa de `g-`.
+- **Faixa livre de g-** (`--gminus-min` e `--gminus-max`): o limite inferior é inclusivo e o superior é exclusivo, sem passar do limiar de `g+`. Um grafo de uma única aresta é sempre aproveitado.
+- **g- sem faixa** (`--band-width 0.8`): `g-` é a aresta de menor confiança do grafo.
+
+Os limiares são configuráveis por `--tau-plus` e `--band-width`. A especificação completa está em [.claude/docs/metodo.md](.claude/docs/metodo.md), e o pseudo-código de referência em [.claude/docs/pseudo-algoritmo.md](.claude/docs/pseudo-algoritmo.md).
+
 ## Variantes
 
 | nome | papel |
@@ -119,8 +235,6 @@ ledger.unlabeled_indices()             # imagens ainda não rotuladas
 | `sg_hard_triple` | ablação de penalidade: regra dura |
 | `sg_soft_mean` | ablação de escore: média sobre as assinaturas |
 | `sg_soft_nbr` | ablação de assinatura: tripla com vizinhança de 1 salto |
-
-Resumo do procedimento: cada imagem elegível possui g+ (arestas com `conf >= tau+`, com pesos proporcionais à confiança) e g- (aresta de menor confiança na faixa `[tau+ - 0,20, tau+)`). A assinatura de uma relação é a tripla (rótulo do sujeito, predicado, rótulo do objeto), e a imagem coloca nela uma massa de no máximo 1. A contagem `n(s)` soma as massas da base rotulada e do lote em construção, e o ganho de uma assinatura é `H(n(s) + m) - H(n(s))`, em que `H` é o número harmônico interpolado. A seleção é gulosa, com desempate aleatório semeado, implementada como guloso preguiçoso (equivalente ao guloso simples, pois os escores nunca aumentam). Quando o lote não pode ser completado, o restante é preenchido aleatoriamente entre imagens inelegíveis. A especificação está em `.claude/docs/metodo.md`.
 
 ## Métricas de seleção
 

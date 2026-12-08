@@ -1,4 +1,4 @@
-"""Gera os grafos de cena de um dataset com RelTR ou EGTR (etapa anterior ao aprendizado ativo).
+"""Gera os grafos de cena de um dataset com RelTR, EGTR, Pix2Grp ou Graph R-CNN (etapa anterior ao aprendizado ativo).
 
 Exemplos::
     
@@ -13,6 +13,21 @@ Exemplos::
     python scripts/generate_graphs.py --dataset gqa --root G:/BASES/GQA --sgg reltr --repo RelTR --checkpoint ckpt/checkpoint0149.pth --out F:/GRAFOS/gqa_reltr --device cuda
 
     python scripts/generate_graphs.py --dataset gqa --root G:/BASES/GQA --sgg egtr --repo egtr --checkpoint "ckpt/egtr-epoch=03-validation_loss=1.71.ckpt" --egtr-config ckpt/config_egtr.json --out F:/GRAFOS/gqa_egtr --device cuda --batch-size 2
+
+    python scripts/generate_graphs.py --dataset coco --root G:/BASES/COCO --sgg pix2grp --repo Pix2Grp_CVPR2024 --checkpoint Pix2Grp_CVPR2024/ckpt/vg_sgg.pth --out F:/GRAFOS/coco_pix2grp --device cuda --batch-size 4
+
+    python scripts/generate_graphs.py --dataset coco --root G:/BASES/COCO --sgg graphrcnn --repo Graph-RCNN --checkpoint ckpt/sg_baseline_ckpt.pth --out F:/GRAFOS/coco_graphrcnn --device cuda --batch-size 2
+
+O Graph R-CNN (ECCV 2018, variante sg_baseline) usa os pesos ``sg_baseline_ckpt.pth`` fornecidos pelo usuário, sem download
+automático. Exige ``pip install yacs easydict`` e roda no Python e PyTorch atuais por meio de substitutos injetados em
+``sgal/sgg/graphrcnn.py``, sem alterar o repositório. Com ``--batch-size 2`` usa cerca de 5 GB e leva cerca de 1 s por
+imagem (RTX 3060). As probabilidades são baixas (não estão na escala do RelTR), e a seleção usa as confianças alinhadas.
+
+O Pix2Grp (CVPR 2024) é o terceiro gerador. O repositório é um fork do LAVIS e exige ambiente próprio (Python 3.8,
+PyTorch 2.0 e ``transformers`` 4.29.2, ver ``Pix2Grp_CVPR2024/requirements_pix2sgg.txt``) com os pacotes do ``sgal``. Os
+pesos ``vg_sgg.pth`` (cerca de 920 MB) são baixados do Hugging Face se faltarem. A geração amostra tokens, e ``--seed``
+fixa a semente de cada lote. Os escores do modelo não são probabilidades (ver ``sgal/sgg/pix2grp.py``), então a seleção
+e a análise usam as confianças alinhadas à escala do RelTR.
 
 Para o GQA, ``--root`` deve conter ``images/images/*.jpg`` (ou ``images/*.jpg``). O dataset não tem legendas, e só as
 imagens são usadas na geração. Para testar antes de rodar as 148.854 imagens, acrescentar ``--subset-size 500``.
@@ -47,9 +62,10 @@ from sgal.sgg import load_sgg
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     C.add_dataset_args(p)
-    p.add_argument("--sgg", choices=["reltr", "egtr"], required=True)
+    p.add_argument("--sgg", choices=["reltr", "egtr", "pix2grp", "graphrcnn"], required=True)
     p.add_argument("--repo", help="pasta do repositório do SGG (padrão: a pasta gerenciada em --sgg-dir)")
-    p.add_argument("--checkpoint", help="RelTR: checkpoint0149.pth. EGTR: arquivo .ckpt (usa --egtr-config). Padrão: o baixado em --sgg-dir")
+    p.add_argument("--checkpoint", help="RelTR: checkpoint0149.pth. EGTR: arquivo .ckpt (usa --egtr-config). "
+                                        "Pix2Grp: vg_sgg.pth. Graph R-CNN: sg_baseline_ckpt.pth. Padrão: o baixado em --sgg-dir")
     p.add_argument("--artifact", help="EGTR: pasta com config.json e checkpoints/epoch=*.ckpt (padrão: a baixada)")
     p.add_argument("--egtr-config", help="EGTR com --checkpoint: config.json do treinamento (padrão: ao lado do checkpoint)")
     C.add_sgg_assets_args(p)
@@ -74,7 +90,7 @@ def main():
                     "Verifique o driver e a versão do PyTorch com CUDA, ou use --device cpu.")
 
     ds = C.dataset_from_args(a)                                  # transform=None: o SGG faz o pré-processamento
-    weights = a.checkpoint if (a.sgg == "reltr" or a.checkpoint) else a.artifact
+    weights = a.checkpoint if (a.sgg != "egtr" or a.checkpoint) else a.artifact
     ov = {a.sgg: {"repo_path": a.repo, "weights_path": weights}} if (a.repo or weights) else None
     # Caminhos próprios (--repo, --checkpoint, --artifact) também são completados: o que faltar neles é clonado ou
     # baixado exatamente ali. Sem eles, vale a pasta gerenciada em --sgg-dir.
@@ -86,6 +102,11 @@ def main():
     if a.sgg == "reltr":
         sgg = load_sgg("reltr", repo_path=repo, checkpoint=m["checkpoint"], device=a.device,
                        topk=a.topk, trust_checkpoint=a.trust_checkpoint)
+    elif a.sgg == "graphrcnn":
+        sgg = load_sgg("graphrcnn", repo_path=repo, checkpoint=m["checkpoint"], device=a.device, topk=a.topk)
+    elif a.sgg == "pix2grp":
+        sgg = load_sgg("pix2grp", repo_path=repo, checkpoint=m["checkpoint"], device=a.device, topk=a.topk,
+                       seed=a.seed)
     elif "checkpoint" in m:                                      # EGTR por arquivo .ckpt + config
         sgg = load_sgg("egtr", repo_path=repo, checkpoint=m["checkpoint"], config_path=a.egtr_config, device=a.device,
                        topk=a.topk, trust_checkpoint=a.trust_checkpoint)

@@ -2,15 +2,20 @@
 
 Todos os scripts ficam em `scripts/` e funcionam a partir da raiz do repositório. Em caminhos do Windows, usar barras normais (`G:/BASES/COCO`) e evitar barra invertida final antes de aspas.
 
+## Ambiente
+
+O ambiente padrão do repositório é o `sg` (`C:\Anaconda\envs\sg`, PyTorch 2.10.0 com CUDA 12.8, torchvision 0.25.0 e NumPy 2.4). O segundo é o `egtr-eval` (`C:\Users\Gabriel\.conda\envs\egtr-eval`). Os comandos deste documento devem ser executados após `conda activate sg`. O Graph R-CNN já tem `yacs` e `easydict` no `sg`. O `pytest` ainda não está instalado nele.
+
 ## Instalação
 
 ```
 pip install -e .            # numpy, torch, torchvision, Pillow
 pip install matplotlib gdown
 pip install pandas pyarrow ijson   # opcionais (parquet do LAION e JSON grandes do VG)
+pip install yacs easydict          # Graph R-CNN
 ```
 
-`git` deve estar no PATH. RelTR exige `scipy`. EGTR exige `transformers==4.18.0`, `timm==0.5.4`, `pytorch-lightning==1.6.4` e `pycocotools`. Por conflito de versões, usar ambientes separados para a geração dos grafos com cada modelo.
+`git` deve estar no PATH. RelTR exige `scipy`. EGTR exige `transformers==4.18.0`, `timm==0.5.4`, `pytorch-lightning==1.6.4` e `pycocotools`. O Pix2Grp (fork do LAVIS) exige Python 3.8, PyTorch 2.0 e `transformers==4.29.2` (`Pix2Grp_CVPR2024/requirements_pix2sgg.txt`). Por conflito de versões, usar ambientes separados para a geração dos grafos com cada modelo.
 
 ## 1. Geração dos grafos
 
@@ -18,7 +23,15 @@ pip install pandas pyarrow ijson   # opcionais (parquet do LAION e JSON grandes 
 python scripts/generate_graphs.py --dataset coco --root "G:/BASES/COCO" --sgg reltr --out graphs/coco_reltr --device cuda
 python scripts/generate_graphs.py --dataset vg --root "G:/BASES/VG" --sgg egtr --out graphs/vg_egtr --subset-size 20000
 python scripts/generate_graphs.py --dataset gqa --root "G:/BASES/GQA" --sgg reltr --out graphs/gqa_reltr --device cuda
+python scripts/generate_graphs.py --dataset coco --root "G:/BASES/COCO" --sgg pix2grp --repo Pix2Grp_CVPR2024 \
+    --checkpoint Pix2Grp_CVPR2024/ckpt/vg_sgg.pth --out graphs/coco_pix2grp --device cuda --batch-size 4
+python scripts/generate_graphs.py --dataset coco --root "G:/BASES/COCO" --sgg graphrcnn --repo Graph-RCNN \
+    --checkpoint ckpt/sg_baseline_ckpt.pth --out graphs/coco_graphrcnn --device cuda --batch-size 2
 ```
+
+Pix2Grp: os pesos `vg_sgg.pth` (cerca de 920 MB) são baixados do Hugging Face se faltarem. A geração amostra tokens e é lenta (segundos por imagem), e `--seed` fixa a semente de cada lote. Os escores do modelo incluem um reforço do pós-processamento e não são probabilidades, então a seleção e a análise usam as confianças alinhadas ao RelTR. Ainda não foi executado com os pesos reais, e a primeira execução deve ser feita com `--subset-size 50`.
+
+Graph R-CNN (variante `sg_baseline`): usa os pesos `sg_baseline_ckpt.pth` (cerca de 548 MB) fornecidos pelo usuário, sem download automático, e o repositório `Graph-RCNN/` clonado na raiz. Roda no Python e no PyTorch atuais sem compilar extensões (ver `decisoes-e-pendencias.md`) e exige `pip install yacs easydict`. Com `--batch-size 2` leva cerca de 1,1 s por imagem e 5 GB de GPU, e com 8 a memória da GPU é saturada. As probabilidades são baixas, então a seleção e a análise usam as confianças alinhadas ao RelTR.
 
 GQA: a pasta deve conter `images/images/*.jpg` (ou `images/*.jpg`). O dataset não tem legendas, então serve à geração e à análise dos grafos, e `--save-labels` no aprendizado ativo gravaria legendas vazias. Para um teste rápido, acrescentar `--subset-size 500` e `--out graphs/gqa_reltr_teste`.
 
@@ -37,10 +50,14 @@ sgg_models/RelTR/                          repositório yrcong/RelTR (git clone)
 sgg_models/RelTR/ckpt/checkpoint0149.pth   pesos (Google Drive, gdown)
 sgg_models/egtr/                           repositório naver-ai/egtr
 sgg_models/artifacts/egtr_vg/              config.json e checkpoints/epoch=*.ckpt
+sgg_models/Pix2Grp_CVPR2024/               repositório SHTUPLUS/Pix2Grp_CVPR2024
+sgg_models/Pix2Grp_CVPR2024/ckpt/vg_sgg.pth   pesos (Hugging Face)
+sgg_models/Graph-RCNN/                     repositório jayden118/Graph-RCNN
+sgg_models/Graph-RCNN/ckpt/sg_baseline_ckpt.pth   pesos fornecidos pelo usuário (sem download)
 ```
 
-- Em `generate_graphs.py`, `--repo`, `--checkpoint` (RelTR) e `--artifact` (EGTR) aceitam locais próprios. O que faltar neles é clonado ou baixado exatamente ali (caminhos relativos valem a partir da pasta atual). Apenas o modelo de `--sgg` é preparado.
-- Nos demais scripts, falha na preparação gera apenas aviso. `--no-sgg-check` ou `SGAL_SKIP_SGG_CHECK=1` desativa a verificação.
+- Em `generate_graphs.py`, `--repo`, `--checkpoint` (RelTR, Pix2Grp e Graph R-CNN) e `--artifact` (EGTR) aceitam locais próprios. O que faltar neles é clonado ou baixado exatamente ali (caminhos relativos valem a partir da pasta atual). Apenas o modelo de `--sgg` é preparado.
+- Nos demais scripts, só RelTR e EGTR são verificados, e falha na preparação gera apenas aviso. `--no-sgg-check` ou `SGAL_SKIP_SGG_CHECK=1` desativa a verificação.
 - Nada é apagado. Uma pasta incompleta e não vazia gera erro.
 
 ## 2. Análise das distribuições
@@ -51,7 +68,7 @@ python scripts/analyze_distributions.py --graphs graphs/coco_reltr graphs/vg_egt
     --dataset-stats coco_train=coco,G:/BASES/COCO,split=train2017 vg=vg,G:/BASES/VG
 ```
 
-- Saídas: relatório JSON e PNGs por par (dataset, SGG), `comparison.txt`, `confidence_cdf.png`, e por dataset um JSON mais `datasets_comparison.txt` e `.csv`.
+- Saídas: relatório JSON e PNGs por par (dataset, SGG), `comparison.txt`, `confidence_cdf.png`, `confidence_boxplot.png` (números em `confidence_boxplot.csv`), e por dataset um JSON mais `datasets_comparison.txt` e `.csv`.
 - `--dataset-stats` recebe `rótulo=tipo,raiz[,chave=valor]`. Por padrão todo o dataset é lido, e `--max-images N` limita a uma amostra.
 - Consultar este relatório **antes** de fixar `tau_plus` e `band_width`. A confiança tripla pode tornar `conf >= 0,80` rara.
 - Os geradores de SGG têm escalas de confiança diferentes (o escore de predicado do EGTR é muito menor que o do RelTR), e com `tau_plus = 0,80` o EGTR fica sem imagens elegíveis. Para comparar os geradores na mesma escala, `--align-to reltr` leva as confianças dos demais geradores à distribuição do RelTR do mesmo dataset por mapeamento de quantis. É o padrão (`--align-to ""` desliga), não altera os grafos do RelTR, preserva a ordem das arestas, não altera os shards e os relatórios registram `aligned_to`. O mapeamento é ajustado com as `--align-topk` (padrão 50) melhores arestas de cada imagem, para que a diferença no número de arestas mantidas (100 no EGTR e cerca de 75 no RelTR) não infle as confianças. Só os limiares na faixa alta de confiança (acima de 0,4) têm o mesmo significado nos dois geradores. Exige exatamente um conjunto do gerador de referência por dataset em `--graphs`. Exemplo: `--graphs F:/GRAFOS/coco_reltr F:/GRAFOS/coco_egtr F:/GRAFOS/vg_reltr F:/GRAFOS/vg_egtr --align-to reltr --no-sgg-check`. A seleção usa o mesmo alinhamento (ver a seção 3).
