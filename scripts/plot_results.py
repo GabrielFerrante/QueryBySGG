@@ -2,7 +2,7 @@
 
 Exemplo::
 
-    python scripts/plot_results.py --runs runs/coco_reltr --out figs/coco_reltr \
+    python scripts/plot_results.py --runs runs/coco_reltr_tau0.8_bw0.2_c10_b500_i500 --out figs/coco_reltr \
         --title "COCO, RelTR" --formats png pdf
 
 Saídas: uma figura por métrica, ``panel`` (todas as métricas), ``gain_cov_all`` (diferença para o aleatório),

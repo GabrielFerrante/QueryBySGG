@@ -2,7 +2,7 @@
 
 Exemplo::
 
-    python scripts/analyze_distributions.py --graphs F:/GRAFOS/coco_reltr F:/GRAFOS/coco_egtr F:/GRAFOS/vg_reltr F:/GRAFOS/vg_egtr --out analysis --tau-plus 0.8 --band-width 0.2 --no-sgg-check --dataset-stats coco_train=coco,G:/BASES/COCO,split=train2017 coco_val=coco,G:/BASES/COCO,split=val2017 vg=vg,G:/BASES/vg
+    python scripts/analyze_distributions.py --graphs F:/GRAFOS/coco_reltr F:/GRAFOS/coco_egtr F:/GRAFOS/vg_reltr F:/GRAFOS/vg_egtr F:/GRAFOS/gqa_reltr F:/GRAFOS/gqa_egtr --out analysis --tau-plus 0.8 --band-width 0.2 --no-sgg-check --dataset-stats coco=coco,G:/BASES/COCO,split=train2017 vg=vg,G:/BASES/vg gqa=gqa,G:/BASES/GQA
 
 Por padrão (``--align-to reltr``), as confianças dos demais geradores são levadas à escala do RelTR do mesmo dataset por
 mapeamento de quantis, e ``--tau-plus`` e ``--band-width`` passam a valer nessa escala para todos. A ordem das arestas
@@ -19,7 +19,11 @@ os pesos. O VG exige ``VG_100K/``, ``VG_100K_2/`` e ``region_descriptions.json``
 Cada item de ``--dataset-stats`` tem a forma ``rótulo=tipo,raiz[,chave=valor,...]``. O rótulo nomeia os arquivos de
 saída e permite repetir o mesmo tipo com opções diferentes. A forma curta ``tipo=raiz`` ainda é aceita.
 
-Saídas em ``--out``: um JSON e PNGs por par (dataset, SGG), ``comparison.txt``, ``confidence_cdf.png``,
+Cada execução grava numa subpasta de ``--out`` com o nome dos limiares, por exemplo ``analysis/tau0.8_bw0.2``
+(com a faixa livre de g-, ``analysis/tau0.8_bw0.2_gm0.3-0.5``). Execuções com limiares diferentes ficam em pastas
+separadas, e repetir os mesmos limiares sobrescreve a subpasta correspondente.
+
+Saídas na subpasta: um JSON e PNGs por par (dataset, SGG), ``comparison.txt``, ``confidence_cdf.png``,
 ``confidence_boxplot.png`` (números em ``confidence_boxplot.csv``) e, com
 ``--dataset-stats``, um JSON por dataset mais ``datasets_comparison.txt`` e ``datasets_comparison.csv``.
 """
@@ -28,7 +32,7 @@ import json
 import os
 
 import _common as C
-from sgal.analysis import (analyze_dataset, analyze_graph_store, compare_datasets, compare_reports, plot_comparison,
+from sgal.analysis import (analysis_dir_name, analyze_dataset, analyze_graph_store, compare_datasets, compare_reports, plot_comparison,
                            plot_confidence_boxplot, plot_report)
 from sgal.datasets import build_dataset_from_spec
 from sgal.graphs import QuantileAligner, SceneGraphStore
@@ -57,8 +61,10 @@ def main():
     C.add_sgg_assets_args(p)
     a = p.parse_args()
     C.ensure_sgg_assets(a)                                   # clona/baixa RelTR e EGTR se a pasta estiver ausente
-    os.makedirs(a.out, exist_ok=True)
     cfg = C.subgraph_cfg_from_args(a)
+    a.out = os.path.join(a.out, analysis_dir_name(cfg))     # uma subpasta por combinação de limiares
+    os.makedirs(a.out, exist_ok=True)
+    print(f"saída: {a.out}")
 
     stores = [SceneGraphStore.load_dir(d) for d in a.graphs]
     if a.align_to:

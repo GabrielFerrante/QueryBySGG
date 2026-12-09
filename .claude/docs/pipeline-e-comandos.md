@@ -68,6 +68,7 @@ python scripts/analyze_distributions.py --graphs graphs/coco_reltr graphs/vg_egt
     --dataset-stats coco_train=coco,G:/BASES/COCO,split=train2017 vg=vg,G:/BASES/VG
 ```
 
+- Pasta: cada execução grava em `--out/tau<τ+>_bw<largura>`, por exemplo `analysis/tau0.8_bw0.2`. Com a faixa livre de g-, os limites entram no nome (`analysis/tau0.8_bw0.2_gm0.3-0.5`). Limiares diferentes ficam em pastas separadas, e repetir os mesmos limiares sobrescreve a pasta.
 - Saídas: relatório JSON e PNGs por par (dataset, SGG), `comparison.txt`, `confidence_cdf.png`, `confidence_boxplot.png` (números em `confidence_boxplot.csv`), e por dataset um JSON mais `datasets_comparison.txt` e `.csv`.
 - `--dataset-stats` recebe `rótulo=tipo,raiz[,chave=valor]`. Por padrão todo o dataset é lido, e `--max-images N` limita a uma amostra.
 - Consultar este relatório **antes** de fixar `tau_plus` e `band_width`. A confiança tripla pode tornar `conf >= 0,80` rara.
@@ -77,23 +78,24 @@ python scripts/analyze_distributions.py --graphs graphs/coco_reltr graphs/vg_egt
 ## 3. Ciclos de seleção
 
 ```
-python scripts/run_experiment.py --graphs graphs/coco_reltr --out runs/coco_reltr \
+python scripts/run_experiment.py --graphs graphs/coco_reltr --out runs \
     --cycles 10 --budget 500 --init-size 500 --seeds 42 43 44 \
     --tau-plus 0.8 --band-width 0.2 \
     --dataset coco --root "G:/BASES/COCO" --save-labels
 ```
 
-- A seleção usa as confianças na escala do RelTR. Com grafos de outro gerador, `--align-ref` é obrigatório e recebe os grafos do RelTR do mesmo dataset: `--graphs F:/GRAFOS/coco_egtr --align-ref F:/GRAFOS/coco_reltr --out runs/coco_egtr`. Com grafos do RelTR, não é necessário.
+- A seleção usa as confianças na escala do RelTR. Com grafos de outro gerador, `--align-ref` é obrigatório e recebe os grafos do RelTR do mesmo dataset: `--graphs F:/GRAFOS/coco_egtr --align-ref F:/GRAFOS/coco_reltr --out runs`. Com grafos do RelTR, não é necessário.
 - Sem `--dataset`, o oráculo não é consultado e o registro guarda apenas índices.
 - `--include` seleciona variantes (a lista está em `metodo.md`).
-- Faixa livre de g- (ablação), com limite inferior inclusivo e superior exclusivo: `--gminus-min 0.2 --gminus-max 0.4`. Usar uma pasta `--out` própria.
+- Faixa livre de g- (ablação), com limite inferior inclusivo e superior exclusivo: `--gminus-min 0.2 --gminus-max 0.4`. Os limites entram no nome da subpasta (`_gm0.2-0.4`).
 - Usar os mesmos limiares na análise e na execução.
-- Saídas: `metrics.csv`, `ledger_<variante>_seed<s>.json`, `config.json`.
+- Pasta: cada execução grava em `--out/<dataset>_<sgg>_tau<τ+>_bw<largura>[_gm<lo>-<hi>]_c<ciclos>_b<orçamento>_i<base inicial>`, por exemplo `runs/coco_reltr_tau0.8_bw0.2_c10_b500_i500`. Repetir a mesma combinação sobrescreve a pasta. Sementes e `--include` não entram no nome.
+- Saídas: `metrics.csv`, `ledger_<variante>_seed<s>.json`, `config.json` e `figuras/` com `cobertura.png`, `cobertura_final.png`, `cobertura_curvas.csv` e `cobertura_final.csv`.
 
 ## 4. Gráficos
 
 ```
-python scripts/plot_results.py --runs runs/coco_reltr --out figs/coco_reltr --title "COCO, RelTR" --formats png pdf
+python scripts/plot_results.py --runs runs/coco_reltr_tau0.8_bw0.2_c10_b500_i500 --out figs/coco_reltr --title "COCO, RelTR" --formats png pdf
 ```
 
 Gera uma figura por métrica, o painel, a diferença de cobertura para o aleatório, a sobreposição (Jaccard) entre variantes e as tabelas CSV que alimentam cada figura. `--x n_labeled` usa imagens rotuladas no eixo horizontal.

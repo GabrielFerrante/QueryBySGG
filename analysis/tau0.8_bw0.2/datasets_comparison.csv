@@ -1,0 +1,14 @@
+metrica,coco,vg,gqa
+imagens,118287,108077,148854
+imagens analisadas,118287,108077,148854
+legendas/img (média),5.00,44.42,0.00
+legendas/img (mediana),5.0,46.0,0.0
+sem legenda (%),0.00,0.00,100.00
+palavras/legenda (média),10.5,5.1,-
+palavras/legenda (mediana),10,5,-
+palavras/legenda (p95),15,8,-
+largura px (mediana),640,500,500
+altura px (mediana),480,375,385
+megapixels (mediana),0.27,0.19,0.19
+proporção L/A (mediana),1.33,1.33,1.33
+ilegíveis (%),0.00,0.00,0.00

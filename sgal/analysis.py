@@ -149,6 +149,19 @@ class DistributionReport:
         return "\n".join(lines)
 
 
+def analysis_dir_name(cfg: SubgraphConfig) -> str:
+    """Nome da subpasta de uma execução da análise, a partir dos limiares: ``tau0.8_bw0.2``.
+
+    Na ablação de faixa livre de g- (``gminus_min`` ou ``gminus_max``), os limites efetivos da faixa entram no nome
+    (``tau0.8_bw0.2_gm0.3-0.5``), para não sobrescrever a execução com a faixa padrão.
+    """
+    name = f"tau{cfg.tau_plus:g}_bw{cfg.band_width:g}"
+    if cfg.gminus_min is not None or cfg.gminus_max is not None:
+        lo, hi = cfg.gminus_range
+        name += f"_gm{lo:g}-{hi:g}"
+    return name
+
+
 def analyze_graph_store(store: SceneGraphStore, cfg: Optional[SubgraphConfig] = None,
                         n_bins: int = 20, sweep: Sequence[float] = (0.5, 0.6, 0.7, 0.8, 0.9, 0.95),
                         top_predicates: int = 15) -> DistributionReport:

@@ -85,6 +85,8 @@ python scripts/analyze_distributions.py --graphs graphs/coco_reltr graphs/vg_egt
                     vg=vg,G:/BASES/VG laion=laion,G:/BASES/LAION,manifest=meta.parquet
 ```
 
+Os resultados ficam em uma subpasta de `--out` nomeada pelos limiares (no exemplo, `analysis/tau0.8_bw0.2`), de modo que execuções com faixas diferentes não se sobrescrevem.
+
 Cada item de `--dataset-stats` tem a forma `rótulo=tipo,raiz[,chave=valor,...]`. O rótulo nomeia os arquivos de saída e permite repetir o mesmo tipo com opções diferentes. As chaves são argumentos do construtor do dataset (`split`, `ann_file`, `image_dir`, `manifest`, `max_captions` etc.). A forma curta `tipo=raiz` continua aceita. Caminhos não podem conter vírgulas. Por padrão todas as imagens são lidas, e `--max-images N` limita a uma amostra. Além de um JSON por dataset, são gravados `datasets_comparison.txt` e `datasets_comparison.csv` com uma coluna por rótulo.
 
 O relatório cobre arestas por imagem, histograma e percentis da confiança, fração de arestas acima de `tau+` e na faixa de g-, elegibilidade e sua varredura em função de `tau+`, distribuição de predicados (entropia e Gini) e concentração das assinaturas. Esta análise deve ser consultada **antes** de fixar os limiares, pois a confiança tripla (produto de sujeito, predicado e objeto) tende a ser baixa e pode tornar `conf >= 0,80` raro.
@@ -92,19 +94,19 @@ O relatório cobre arestas por imagem, histograma e percentis da confiança, fra
 ### 3. Ciclos de seleção
 
 ```
-python scripts/run_experiment.py --graphs graphs/coco_reltr --out runs/coco_reltr \
+python scripts/run_experiment.py --graphs graphs/coco_reltr --out runs \
     --cycles 10 --budget 500 --init-size 500 --seeds 42 43 44 \
     --dataset coco --root /dados/coco --save-labels
 ```
 
 A seleção usa as confianças na escala do RelTR. Grafos de outro gerador exigem `--align-ref` com os grafos do RelTR do mesmo dataset, por exemplo `--graphs graphs/coco_egtr --align-ref graphs/coco_reltr`.
 
-Saídas: `metrics.csv` (uma linha por variante, semente e ciclo), `ledger_<variante>_seed<s>.json` e `config.json`.
+Cada execução grava numa subpasta de `--out` com o dataset e o gerador dos grafos, os limiares e os ciclos (no exemplo, `runs/coco_reltr_tau0.8_bw0.2_c10_b500_i500`). Saídas: `metrics.csv` (uma linha por variante, semente e ciclo), `ledger_<variante>_seed<s>.json`, `config.json` e, em `figuras/`, os gráficos de cobertura: `cobertura.png` (seis painéis por imagens rotuladas, cada um com uma pergunta no título: cobertura do pool, ganho sobre o aleatório em pontos percentuais, cobertura de g+ e de g-, a função maximizada e assinaturas inéditas por lote) e `cobertura_final.png` (cobertura no último ciclo por variante), com os números em `cobertura_curvas.csv` e `cobertura_final.csv`.
 
 ### 4. Gráficos dos ciclos
 
 ```
-python scripts/plot_results.py --runs runs/coco_reltr --out figs/coco_reltr --title "COCO, RelTR" --formats png pdf
+python scripts/plot_results.py --runs runs/coco_reltr_tau0.8_bw0.2_c10_b500_i500 --out figs/coco_reltr --title "COCO, RelTR" --formats png pdf
 ```
 
 Gera uma figura por métrica de seleção (média entre sementes e faixa de um desvio padrão), um painel com todas, a diferença de cobertura para o aleatório (pareada por semente) e a matriz de sobreposição (Jaccard) entre as imagens selecionadas por cada variante. Os dados de cada figura são gravados em CSV (`curves_*.csv`, `gain_cov_all.csv`, `overlap_jaccard.csv`, `final_summary.csv`), de modo que as figuras possam ser refeitas depois. Os gráficos da análise de distribuições são gerados por `analyze_distributions.py` (pasta `plots/`, `confidence_cdf.png` e `confidence_boxplot.png`, este com os números em `confidence_boxplot.csv`). A pasta `runs/` pode ser regravada com novas figuras a qualquer momento, pois `metrics.csv` e os ledgers contêm tudo o que é necessário.

@@ -54,6 +54,16 @@ def build_variants(store: SceneGraphStore, base_cfg: Optional[SubgraphConfig] = 
     return variants
 
 
+def run_dir_name(store: SceneGraphStore, cycle_cfg: CycleConfig, base_cfg: Optional[SubgraphConfig] = None) -> str:
+    """Nome da pasta de uma execução: dataset e gerador dos grafos, limiares e ciclos.
+
+    Exemplo: ``coco_egtr_tau0.8_bw0.2_c10_b500_i500``. Sementes e ``--include`` não entram no nome.
+    """
+    from .analysis import analysis_dir_name
+    return (f"{store.meta.get('dataset')}_{store.meta.get('sgg')}_{analysis_dir_name(base_cfg or SubgraphConfig())}"
+            f"_c{cycle_cfg.n_cycles}_b{cycle_cfg.budget}_i{cycle_cfg.init_size}")
+
+
 def run_experiments(store: SceneGraphStore, cycle_cfg: CycleConfig, seeds: Sequence[int] = (0,),
                     base_cfg: Optional[SubgraphConfig] = None, dataset=None,
                     include: Optional[Sequence[str]] = None,

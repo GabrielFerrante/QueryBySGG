@@ -1,0 +1,452 @@
+{
+  "dataset": "coco",
+  "sgg": "egtr",
+  "cfg": {
+    "tau_plus": 0.7,
+    "band_width": 0.2,
+    "signature": "triple",
+    "gminus_min": null,
+    "gminus_max": null,
+    "tie_seed": 42,
+    "gminus_range": [
+      0.5,
+      0.7
+    ],
+    "aligned_to": "reltr"
+  },
+  "counts": {
+    "n_images": 118287,
+    "n_valid": 118287,
+    "n_invalid": 0,
+    "frac_empty": 0.0,
+    "objects_per_image": {
+      "n": 118287,
+      "mean": 45.68305054655203,
+      "std": 9.362904936025238,
+      "min": 15.0,
+      "max": 99.0,
+      "p1": 26.0,
+      "p5": 31.0,
+      "p10": 34.0,
+      "p25": 39.0,
+      "p50": 45.0,
+      "p75": 52.0,
+      "p90": 58.0,
+      "p95": 62.0,
+      "p99": 69.0
+    },
+    "relations_per_image": {
+      "n": 118287,
+      "mean": 100.0,
+      "std": 0.0,
+      "min": 100.0,
+      "max": 100.0,
+      "p1": 100.0,
+      "p5": 100.0,
+      "p10": 100.0,
+      "p25": 100.0,
+      "p50": 100.0,
+      "p75": 100.0,
+      "p90": 100.0,
+      "p95": 100.0,
+      "p99": 100.0
+    }
+  },
+  "confidence": {
+    "edges": {
+      "n": 11828700,
+      "mean": 0.03430563802466509,
+      "std": 0.09952998001654895,
+      "min": 1.0378131296074383e-14,
+      "max": 0.9863181697801707,
+      "p1": 2.2334409653262443e-09,
+      "p5": 2.2435384979560707e-07,
+      "p10": 1.367602588641168e-06,
+      "p25": 1.67381162885988e-05,
+      "p50": 0.0002689925682726104,
+      "p75": 0.00787355716594634,
+      "p90": 0.09961611529609994,
+      "p95": 0.23395399630016622,
+      "p99": 0.533055625805066
+    },
+    "image_max": {
+      "n": 118287,
+      "mean": 0.4713034516171853,
+      "std": 0.2231768073003625,
+      "min": 2.899888733315798e-10,
+      "max": 0.9863181697801707,
+      "p1": 0.0018940016020934868,
+      "p5": 0.056662988497034966,
+      "p10": 0.14043984648135793,
+      "p25": 0.3138599839231059,
+      "p50": 0.49335532709808916,
+      "p75": 0.6466544807173935,
+      "p90": 0.7530382319529425,
+      "p95": 0.8010673865056518,
+      "p99": 0.8685808348762539
+    },
+    "image_min": {
+      "n": 118287,
+      "mean": 6.52324479640201e-05,
+      "std": 0.0003480025596014335,
+      "min": 1.0378131296074383e-14,
+      "max": 0.02702706107035683,
+      "p1": 7.042351738909004e-11,
+      "p5": 9.295494705715246e-09,
+      "p10": 7.619225259994491e-08,
+      "p25": 9.439347161031429e-07,
+      "p50": 6.776741623382818e-06,
+      "p75": 3.36183466553461e-05,
+      "p90": 0.0001200128463889175,
+      "p95": 0.0002487284456015865,
+      "p99": 0.00097718794733662
+    },
+    "hist_edges": [
+      10170815,
+      477726,
+      282810,
+      199167,
+      150780,
+      118204,
+      95337,
+      76604,
+      61846,
+      49750,
+      39730,
+      31817,
+      24548,
+      19007,
+      13824,
+      9308,
+      5137,
+      1909,
+      366,
+      15
+    ],
+    "hist_image_max": [
+      5449,
+      3414,
+      3741,
+      4347,
+      4966,
+      5919,
+      6804,
+      7856,
+      8608,
+      9294,
+      9656,
+      9790,
+      9503,
+      8908,
+      7769,
+      6230,
+      4026,
+      1651,
+      342,
+      14
+    ],
+    "bins": [
+      0.0,
+      0.05,
+      0.1,
+      0.15000000000000002,
+      0.2,
+      0.25,
+      0.30000000000000004,
+      0.35000000000000003,
+      0.4,
+      0.45,
+      0.5,
+      0.55,
+      0.6000000000000001,
+      0.65,
+      0.7000000000000001,
+      0.75,
+      0.8,
+      0.8500000000000001,
+      0.9,
+      0.9500000000000001,
+      1.0
+    ],
+    "frac_edges_ge_tau_plus": 0.0025834622570527614,
+    "frac_edges_in_band": 0.00973073964171887,
+    "frac_edges_below_band": 0.9876857981012284,
+    "percentile_rank_tau_plus": 99.74165377429472,
+    "percentile_rank_tau_low": 98.76857981012283,
+    "frac_images_max_ge_tau_plus": 0.16935081623508924,
+    "frac_images_max_in_band": 0.32004362271424586
+  },
+  "eligibility": {
+    "n_images": 118287,
+    "with_gplus": 20032,
+    "with_gminus": 54455,
+    "with_both": 16598,
+    "eligible": 57889,
+    "eligible_frac": 0.4893944389493351,
+    "dead_zone": 60398
+  },
+  "eligibility_sweep": [
+    {
+      "tau_plus": 0.5,
+      "n_images": 118287,
+      "with_gplus": 57889,
+      "with_gminus": 86128,
+      "with_both": 53566,
+      "eligible": 90451,
+      "eligible_frac": 0.7646740554752424,
+      "dead_zone": 27836
+    },
+    {
+      "tau_plus": 0.6,
+      "n_images": 118287,
+      "with_gplus": 38443,
+      "with_gminus": 71065,
+      "with_both": 33717,
+      "eligible": 75791,
+      "eligible_frac": 0.6407382045364242,
+      "dead_zone": 42496
+    },
+    {
+      "tau_plus": 0.7,
+      "n_images": 118287,
+      "with_gplus": 20032,
+      "with_gminus": 54455,
+      "with_both": 16598,
+      "eligible": 57889,
+      "eligible_frac": 0.4893944389493351,
+      "dead_zone": 60398
+    },
+    {
+      "tau_plus": 0.8,
+      "n_images": 118287,
+      "with_gplus": 6033,
+      "with_gminus": 37241,
+      "with_both": 4831,
+      "eligible": 38443,
+      "eligible_frac": 0.3249976751460431,
+      "dead_zone": 79844
+    },
+    {
+      "tau_plus": 0.9,
+      "n_images": 118287,
+      "with_gplus": 356,
+      "with_gminus": 19950,
+      "with_both": 274,
+      "eligible": 20032,
+      "eligible_frac": 0.16935081623508924,
+      "dead_zone": 98255
+    },
+    {
+      "tau_plus": 0.95,
+      "n_images": 118287,
+      "with_gplus": 14,
+      "with_gminus": 12259,
+      "with_both": 10,
+      "eligible": 12263,
+      "eligible_frac": 0.10367157844902652,
+      "dead_zone": 106024
+    }
+  ],
+  "predicates": {
+    "n_present": 50,
+    "norm_entropy": 0.5555803036908105,
+    "gini": 0.863186598696391,
+    "head_size_80": 6,
+    "top5_share": 0.7899153753159688,
+    "top": [
+      {
+        "predicate": "on",
+        "count": 4125035,
+        "share": 0.34873105244025127,
+        "mean_conf": 0.032025635539059794
+      },
+      {
+        "predicate": "has",
+        "count": 2058720,
+        "share": 0.1740444850237135,
+        "mean_conf": 0.04866502701229791
+      },
+      {
+        "predicate": "of",
+        "count": 1184386,
+        "share": 0.10012816285813318,
+        "mean_conf": 0.03940315443729664
+      },
+      {
+        "predicate": "wearing",
+        "count": 1093967,
+        "share": 0.09248412758798516,
+        "mean_conf": 0.07044148711921905
+      },
+      {
+        "predicate": "near",
+        "count": 881564,
+        "share": 0.07452754740588569,
+        "mean_conf": 0.012156061795421742
+      },
+      {
+        "predicate": "in",
+        "count": 538994,
+        "share": 0.0455666303144048,
+        "mean_conf": 0.01794276631234447
+      },
+      {
+        "predicate": "behind",
+        "count": 529791,
+        "share": 0.044788607370209746,
+        "mean_conf": 0.011516697704514954
+      },
+      {
+        "predicate": "holding",
+        "count": 312888,
+        "share": 0.026451596540617312,
+        "mean_conf": 0.03546243556959009
+      },
+      {
+        "predicate": "under",
+        "count": 232089,
+        "share": 0.01962083745466535,
+        "mean_conf": 0.010870726234320342
+      },
+      {
+        "predicate": "with",
+        "count": 173670,
+        "share": 0.014682086788911714,
+        "mean_conf": 0.006752825057572237
+      },
+      {
+        "predicate": "above",
+        "count": 119557,
+        "share": 0.010107365982736902,
+        "mean_conf": 0.00856866534207714
+      },
+      {
+        "predicate": "in front of",
+        "count": 81294,
+        "share": 0.00687260645717619,
+        "mean_conf": 0.00578461145461644
+      },
+      {
+        "predicate": "riding",
+        "count": 67299,
+        "share": 0.005689467143473078,
+        "mean_conf": 0.03505503246087661
+      },
+      {
+        "predicate": "sitting on",
+        "count": 53669,
+        "share": 0.00453718498228884,
+        "mean_conf": 0.027882202383131178
+      },
+      {
+        "predicate": "at",
+        "count": 48272,
+        "share": 0.004080921825728947,
+        "mean_conf": 0.020664543104330774
+      }
+    ]
+  },
+  "objects": {
+    "n_present": 150,
+    "norm_entropy": 0.9054117775701733,
+    "gini": 0.5101351386112247,
+    "head_size_80": 68
+  },
+  "signatures": {
+    "n_distinct": 1096,
+    "n_distinct_gplus": 462,
+    "n_distinct_gminus": 1075,
+    "singleton_share": 0.2490875912408759,
+    "images_per_signature": {
+      "n": 1096,
+      "mean": 74.88321167883211,
+      "std": 321.4785286604459,
+      "min": 1.0,
+      "max": 8055.0,
+      "p1": 1.0,
+      "p5": 1.0,
+      "p10": 1.0,
+      "p25": 2.0,
+      "p50": 6.0,
+      "p75": 34.0,
+      "p90": 165.5,
+      "p95": 346.5,
+      "p99": 1144.3499999999988
+    },
+    "gini": 0.8580166924822286,
+    "top100_share": 0.7636465542450531,
+    "plural_potential": 0.9952840781495621,
+    "plural_potential_note": "fra\u00e7\u00e3o das imagens eleg\u00edveis cujas assinaturas aparecem todas em outra imagem",
+    "summary": {
+      "n_images": 118287,
+      "with_gplus": 20032,
+      "with_gminus": 54455,
+      "with_both": 16598,
+      "eligible": 57889,
+      "eligible_frac": 0.4893944389493351,
+      "n_signatures": 1096
+    },
+    "most_frequent": [
+      {
+        "signature": "man wearing shirt",
+        "images": 8055
+      },
+      {
+        "signature": "man wearing short",
+        "images": 2536
+      },
+      {
+        "signature": "man wearing hat",
+        "images": 2500
+      },
+      {
+        "signature": "man wearing glass",
+        "images": 2060
+      },
+      {
+        "signature": "man has hair",
+        "images": 1873
+      },
+      {
+        "signature": "plate on table",
+        "images": 1697
+      },
+      {
+        "signature": "man wearing pant",
+        "images": 1491
+      },
+      {
+        "signature": "glass on table",
+        "images": 1432
+      },
+      {
+        "signature": "man wearing jean",
+        "images": 1427
+      },
+      {
+        "signature": "man wearing tie",
+        "images": 1294
+      },
+      {
+        "signature": "woman wearing shirt",
+        "images": 1170
+      },
+      {
+        "signature": "man wearing helmet",
+        "images": 1143
+      },
+      {
+        "signature": "woman has hair",
+        "images": 1127
+      },
+      {
+        "signature": "man wearing jacket",
+        "images": 1046
+      },
+      {
+        "signature": "man on skateboard",
+        "images": 1012
+      }
+    ]
+  }
+}

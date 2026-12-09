@@ -213,6 +213,33 @@ def test_cycle_plots(tmp_path):
     assert np.allclose(np.diag(j), 1.0) and np.allclose(j, j.T)
 
 
+def test_coverage_plots_and_run_dir_name(tmp_path):
+    import csv as _csv
+    from sgal.cycle import CycleConfig
+    from sgal.experiments import run_dir_name, run_experiments
+    from sgal.plots import aggregate, load_metrics_csv, plot_coverage
+    st = make_synthetic_store(300, seed=1)
+    st.meta.update(dataset="coco", sgg="egtr")
+    cyc = CycleConfig(n_cycles=3, budget=15, init_size=15)
+    assert run_dir_name(st, cyc) == "coco_egtr_tau0.8_bw0.2_c3_b15_i15"
+    assert run_dir_name(st, cyc, SubgraphConfig(tau_plus=0.7, gminus_min=0.4)) == "coco_egtr_tau0.7_bw0.2_gm0.4-0.7_c3_b15_i15"
+    run_experiments(st, cyc, seeds=[0, 1], out_dir=str(tmp_path / "r"))
+    rows = load_metrics_csv(str(tmp_path / "r" / "metrics.csv"))
+    paths = plot_coverage(rows, str(tmp_path / "f"), title="coco, egtr")
+    assert {os.path.basename(p) for p in paths} == {"cobertura.png", "cobertura_final.png"}
+    assert all(os.path.getsize(p) > 2000 for p in paths)
+    curves = list(_csv.DictReader(open(tmp_path / "f" / "cobertura_curvas.csv", encoding="utf-8")))
+    assert {r["metric"] for r in curves} == {"cov_all", "gain_cov_all", "cov_plus", "cov_minus", "F_coverage", "n_new_sigs"}
+    assert "0" not in {r["cycle"] for r in curves if r["metric"] == "n_new_sigs"}      # sem a base inicial
+    soft = aggregate(rows, "cov_all")["sg_soft_triple"]["mean"][-1]
+    rnd = aggregate(rows, "cov_all")["random"]["mean"][-1]
+    row = {(r["metric"], r["variant"], r["cycle"]): r for r in curves}
+    assert abs(float(row[("cov_all", "sg_soft_triple", "3")]["mean"]) - 100 * soft) < 1e-6      # em porcentagem
+    assert abs(float(row[("gain_cov_all", "sg_soft_triple", "3")]["mean"]) - 100 * (soft - rnd)) < 1e-6
+    final = list(_csv.DictReader(open(tmp_path / "f" / "cobertura_final.csv", encoding="utf-8")))
+    assert len(final) == 3 * 5 and {r["metric"] for r in final} == {"cov_all", "cov_plus", "cov_minus"}
+
+
 def test_compare_datasets(tmp_path):
     from sgal.analysis import compare_datasets
     a = analyze_dataset(SyntheticImageCaptionDataset(n=20, size=24))
@@ -224,3 +251,11 @@ def test_compare_datasets(tmp_path):
     import csv as _csv
     got = list(_csv.reader(open(tmp_path / "d.csv", encoding="utf-8")))
     assert got[0] == ["metrica", "pequeno", "grande"] and got[1][1:] == ["20", "40"]
+
+
+def test_analysis_dir_name_depends_on_thresholds():
+    from sgal.analysis import analysis_dir_name
+    assert analysis_dir_name(SubgraphConfig()) == "tau0.8_bw0.2"
+    assert analysis_dir_name(SubgraphConfig(tau_plus=0.7, band_width=0.15)) == "tau0.7_bw0.15"
+    assert analysis_dir_name(SubgraphConfig(gminus_min=0.3, gminus_max=0.5)) == "tau0.8_bw0.2_gm0.3-0.5"
+    assert analysis_dir_name(SubgraphConfig(gminus_min=0.3)) == "tau0.8_bw0.2_gm0.3-0.8"     # limite superior padrão: tau+
