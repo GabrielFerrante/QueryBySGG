@@ -68,12 +68,12 @@ def run_experiments(store: SceneGraphStore, cycle_cfg: CycleConfig, seeds: Seque
                     base_cfg: Optional[SubgraphConfig] = None, dataset=None,
                     include: Optional[Sequence[str]] = None,
                     out_dir: Optional[str] = None, balancer=None,
-                    save_labels: bool = False) -> Dict[str, Dict[int, LabelLedger]]:
+                    save_labels: bool = False, strata=None) -> Dict[str, Dict[int, LabelLedger]]:
     """Executa todas as variantes para cada semente. Devolve ``{variante: {semente: ledger}}``.
 
     Com ``out_dir``, grava ``ledger_<variante>_seed<s>.json`` e ``metrics.csv`` (uma linha
     por variante, semente e ciclo). Com ``save_labels=True``, os rótulos revelados pelo oráculo
-    também são gravados no ledger.
+    também são gravados no ledger. Com ``strata`` (classe de cada linha do store), a base inicial é balanceada.
     """
     ref_index = build_subgraph_index(store, replace(base_cfg or SubgraphConfig(), signature="triple"))
     oracle = Oracle(dataset, store.dataset_index) if dataset is not None else None
@@ -83,7 +83,7 @@ def run_experiments(store: SceneGraphStore, cycle_cfg: CycleConfig, seeds: Seque
         variants = build_variants(store, base_cfg, include=include)
         for name, strat in variants.items():
             cfg = replace(cycle_cfg, seed=int(seed))
-            loop = ActiveLearningLoop(strat, len(store), cfg, oracle, balancer, CoverageMetrics(ref_index))
+            loop = ActiveLearningLoop(strat, len(store), cfg, oracle, balancer, CoverageMetrics(ref_index), strata)
             ledger = loop.run()
             results.setdefault(name, {})[int(seed)] = ledger
             sizes = ledger.sizes()

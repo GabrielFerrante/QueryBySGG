@@ -9,7 +9,8 @@ Uso::
     sgg = Pix2GrpGenerator(repo_path="sgg_models/Pix2Grp_CVPR2024",
                            checkpoint="sgg_models/Pix2Grp_CVPR2024/ckpt/vg_sgg.pth", device="cuda")
 
-A API reproduz a avaliação do repositório (``rel_det_vg_pgsg_eval.yaml``):
+A API reproduz a avaliação do repositório (``rel_det_vg_pgsg_eval.yaml``), exceto por ``max_len`` = 768 em vez de 1024
+(27 segmentos de geração em vez de 36, ver ``decisoes-e-pendencias.md``):
 
 * pré-processamento: redimensionamento para ``image_size`` x ``image_size``, ``ToTensor`` e normalização do BLIP;
 * saída: ``BlipRelDetectionPGSG.generate`` devolve, por imagem, as entidades (rótulo e escore), os pares
@@ -70,6 +71,34 @@ def graph_from_prediction(ent_labels, ent_scores, pairs, rel_labels, rel_scores,
     return g
 
 
+_FP32_HEADS = ("ent_hs_input_proj", "position_embedding", "enc_input_proj", "pos_encoder", "pos_decoder",
+               "bbox_embed", "conv_module")
+
+
+def _fp32(x):
+    """Converte para fp32 os tensores de ponto flutuante de listas, tuplas e dicionários aninhados."""
+    if torch.is_tensor(x):
+        return x.float() if x.is_floating_point() else x
+    if isinstance(x, (list, tuple)):
+        return type(x)(_fp32(i) for i in x)
+    if isinstance(x, dict):
+        return {k: _fp32(v) for k, v in x.items()}
+    return x
+
+
+class _Fp32Nms:
+    """Mesmo módulo ``box_ops`` do repositório, com o NMS em fp32 (o kernel não existe em meia precisão)."""
+
+    def __init__(self, ops):
+        self._ops = ops
+
+    def batched_nms(self, boxes, scores, *a, **k):
+        return self._ops.batched_nms(boxes.float(), scores.float(), *a, **k)
+
+    def __getattr__(self, name):
+        return getattr(self._ops, name)
+
+
 class _Preprocess:
     """Pré-processamento serializável (vai aos workers do DataLoader sem levar o modelo junto)."""
 
@@ -87,7 +116,7 @@ class Pix2GrpGenerator(SceneGraphGenerator):
     predicate_names = VG150_PREDICATES
 
     def __init__(self, repo_path: str, checkpoint: str, device: Optional[str] = None, topk: int = 100,
-                 image_size: int = 384, max_len: int = 1024, min_len: int = 768, seed: int = 0):
+                 image_size: int = 384, max_len: int = 768, min_len: int = 768, seed: int = 0, half: bool = True):
         self.device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
         self.topk, self.image_size, self.max_len, self.min_len, self.seed = int(topk), int(image_size), int(max_len), int(min_len), int(seed)
         self.checkpoint = checkpoint
@@ -108,6 +137,35 @@ class Pix2GrpGenerator(SceneGraphGenerator):
             "sgcls_on": False, "predcls_on": False, "close_clser": False,
             "post_proc_cfg": {"ent_ampl_scale": 5.0, "rel_ampl_scale": 2.0}}))
         self.model = cls.from_config(cfg).to(self.device).eval()
+        self.half = bool(half) and self.device.type == "cuda"
+        if self.half:
+            self._half_model()
+
+    def _half_model(self) -> None:
+        """Converte o modelo inteiro para fp16 (cerca de 40% mais rápido e 35% menos memória).
+
+        Três pontos do repositório não aceitam meia precisão e ficam em fp32: a cabeça de regressão das caixas
+        (``pos_adapter``), o NMS e o pós-processamento dos escores (amostragem com ``multinomial`` na CPU). A amostragem
+        de tokens já é estocástica, então a diferença numérica não muda o método.
+        """
+        model = self.model.half()
+        decoder = model.text_decoder
+        for n in _FP32_HEADS:
+            m = getattr(decoder, n, None)
+            if isinstance(m, torch.nn.Module):
+                m.float()
+        generate, adapter, postprocess = decoder.generate_from_encoder, decoder.pos_adapter, model._postprocess
+
+        def generate_fp32_scores(*a, **k):
+            out = generate(*a, **k)
+            out.scores = _fp32(out.scores)                    # os estados ocultos seguem em fp16 (voltam aos módulos fp16)
+            return out
+
+        decoder.generate_from_encoder = generate_fp32_scores
+        decoder.pos_adapter = lambda *a, **k: adapter(*_fp32(a), **_fp32(k))
+        model._postprocess = lambda *a, **k: postprocess(*_fp32(a), **_fp32(k))
+        module = sys.modules[type(model).__module__]
+        module.box_ops = _Fp32Nms(module.box_ops)
 
     def preprocess(self, image):
         return self._prep(image)
@@ -119,6 +177,8 @@ class Pix2GrpGenerator(SceneGraphGenerator):
     def predict(self, batch: List[tuple]) -> List[SceneGraph]:
         torch.manual_seed(self.seed)
         images = torch.stack([x for x, _ in batch]).to(self.device)
+        if self.half:
+            images = images.half()
         targets = [{"orig_size": torch.tensor(size), "image_id": i, "boxes": torch.zeros((0, 4)),
                     "det_labels": torch.zeros(0, dtype=torch.long), "rel_tripets": torch.zeros((0, 3), dtype=torch.long)}
                    for i, (_, size) in enumerate(batch)]            # o modelo exige o campo de alvos, que não é usado
@@ -135,4 +195,4 @@ class Pix2GrpGenerator(SceneGraphGenerator):
     def describe(self):
         return {**super().describe(), "paper": "Li et al., From Pixels to Graphs, CVPR 2024", "checkpoint": self.checkpoint,
                 "topk": self.topk, "image_size": self.image_size, "max_len": self.max_len, "min_len": self.min_len,
-                "seed": self.seed, "confidence": "sub x pred x obj (escores do modelo, com reforço do rótulo gerado)"}
+                "seed": self.seed, "half": self.half, "confidence": "sub x pred x obj (escores do modelo, com reforço do rótulo gerado)"}

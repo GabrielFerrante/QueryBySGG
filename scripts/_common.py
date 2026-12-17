@@ -10,7 +10,7 @@ from sgal.subgraphs import SubgraphConfig  # noqa: E402
 
 
 def add_dataset_args(p: argparse.ArgumentParser, required: bool = True):
-    p.add_argument("--dataset", choices=["coco", "laion", "vg", "gqa"], required=required)
+    p.add_argument("--dataset", choices=["coco", "laion", "vg", "gqa", "nabirds", "catsdogs"], required=required)
     p.add_argument("--root", required=required, help="pasta raiz do dataset")
     p.add_argument("--coco-split", default="train2017")
     p.add_argument("--coco-ann-file", default=None, help="caminho do captions_*.json, se fora de <root>/annotations")
@@ -20,6 +20,8 @@ def add_dataset_args(p: argparse.ArgumentParser, required: bool = True):
     p.add_argument("--laion-caption-col", default=None)
     p.add_argument("--vg-relationships", default=None, help="ex.: relationships.json (grafo de referência)")
     p.add_argument("--vg-max-captions", type=int, default=None)
+    p.add_argument("--gqa-questions", nargs="*", default=None,
+                   help="arquivos de perguntas do GQA, relativos a --root, cujos pares pergunta e resposta viram o texto")
 
 
 def dataset_from_args(a, transform=None):
@@ -30,6 +32,8 @@ def dataset_from_args(a, transform=None):
         kw.update(manifest=a.laion_manifest, path_col=a.laion_path_col, caption_col=a.laion_caption_col)
     elif a.dataset == "vg":
         kw.update(relationships_file=a.vg_relationships, max_captions=a.vg_max_captions)
+    elif a.dataset == "gqa":
+        kw.update(questions_files=a.gqa_questions)
     return build_dataset(a.dataset, a.root, **kw)
 
 

@@ -500,3 +500,210 @@ def plot_confidence_boxplot(reports: Sequence[DistributionReport], out_path: str
             w = csv.DictWriter(f, fieldnames=list(rows[0]))
             w.writeheader(); w.writerows(rows)
     return out_path
+
+
+# ---------------------------------------------------------------------- diferença para os rótulos
+LABEL_KS = (20, 50, 100)
+LABEL_REGIONS = (("g_plus", "g+"), ("g_minus_band", "faixa de g-"), ("other", "fora dos subgrafos"))
+_ARTICLES = {"a", "an", "the"}
+
+
+def _vocab_lookup(names: Sequence[str]):
+    """Leva um nome livre do rótulo (VG ou GQA) ao índice do vocabulário do gerador, ou -1.
+
+    Normalização mínima: minúsculas, espaços simples, sem artigos nas pontas (``wearing a`` vira ``wearing``) e, se o
+    nome não existir, a forma sem o ``s`` final (``pants`` vira ``pant``). Sinônimos não são resolvidos.
+    """
+    idx = {n: i for i, n in enumerate(names)}
+    cache: Dict[str, int] = {}
+
+    def look(name: str) -> int:
+        r = cache.get(name)
+        if r is None:
+            words = str(name).lower().split()
+            while words and words[0] in _ARTICLES:
+                words = words[1:]
+            while words and words[-1] in _ARTICLES:
+                words = words[:-1]
+            n = " ".join(words)
+            r = idx.get(n, idx.get(n[:-1], -1) if n.endswith("s") else -1)
+            cache[name] = r
+        return r
+    return look
+
+
+def _js_divergence(p: np.ndarray, q: np.ndarray) -> float:
+    """Divergência de Jensen-Shannon em bits (0 = distribuições iguais, 1 = disjuntas)."""
+    p, q = p / max(p.sum(), 1e-12), q / max(q.sum(), 1e-12)
+    m = 0.5 * (p + q)
+    kl = lambda a, b: float(np.sum(a[a > 0] * np.log2(a[a > 0] / b[a > 0])))
+    return 0.5 * kl(p, m) + 0.5 * kl(q, m)
+
+
+def compare_with_labels(store: SceneGraphStore, dataset, cfg: Optional[SubgraphConfig] = None,
+                        max_images: Optional[int] = None, seed: int = 0) -> Dict:
+    """Mede o quanto os grafos gerados diferem dos rótulos (``dataset.reference_triples``), por classe e sem caixas.
+
+    Só as tripletas de referência expressíveis no vocabulário do gerador entram na comparação, e só as imagens com
+    pelo menos uma delas. Para cada imagem as arestas geradas são ordenadas pela confiança.
+
+    * ``frac_gt_expressible``: fração das tripletas de referência que o vocabulário do gerador consegue expressar.
+    * ``recall@K``: fração das tripletas distintas de referência presentes nas K arestas de maior confiança (média por
+      imagem). ``recall_control@K`` usa as arestas de outra imagem, o que dá o acerto esperado ao acaso.
+    * ``precision``: fração das arestas geradas cuja tripla está na referência, por região de confiança (g+, faixa de
+      g- e o restante), com o controle de outra imagem.
+    * ``predicate_js``: divergência de Jensen-Shannon entre os predicados das 20 melhores arestas e os da referência.
+
+    O acerto por classe não exige a mesma instância nem a mesma caixa, então é uma aproximação otimista.
+    """
+    cfg = cfg or SubgraphConfig()
+    obj_of, pred_of = _vocab_lookup(store.object_names), _vocab_lookup(store.predicate_names)
+    n_pred = len(store.predicate_names)
+    conf_all, a = store.confidences(), store.a
+    rows = np.arange(len(store))
+    if max_images is not None and max_images < rows.size:
+        rows = np.sort(np.random.default_rng(seed).choice(rows.size, size=max_images, replace=False))
+    gts, preds = [], []
+    n_ref = n_expr = n_with_ref = 0
+    gt_pred_counts = np.zeros(n_pred)
+    for r in rows:
+        ref = dataset.reference_triples(int(store.dataset_index[r])) if store.valid[r] else None
+        if not ref:
+            continue
+        mapped = [(obj_of(s), pred_of(p), obj_of(o)) for s, p, o in ref]
+        mapped = [t for t in mapped if min(t) >= 0]
+        n_ref += len(ref); n_expr += len(mapped); n_with_ref += 1
+        r0, r1 = int(store.rel_ptr[r]), int(store.rel_ptr[r + 1])
+        if not mapped or r1 == r0:
+            continue
+        gt = set(mapped)
+        for t in gt:
+            gt_pred_counts[t[1]] += 1
+        labels = a["obj_labels"][int(store.obj_ptr[r]):int(store.obj_ptr[r + 1])].astype(np.int64)
+        c = conf_all[r0:r1]
+        order = np.argsort(-c, kind="stable")
+        s = labels[a["rel_subj"][r0:r1][order].astype(np.int64)]
+        o = labels[a["rel_obj"][r0:r1][order].astype(np.int64)]
+        p = a["rel_pred"][r0:r1][order].astype(np.int64)
+        gts.append(gt)
+        preds.append((list(zip(s.tolist(), p.tolist(), o.tolist())), c[order]))
+    n = len(gts)
+    out: Dict = {"dataset": store.meta.get("dataset"), "sgg": store.meta.get("sgg"), "n_images_sampled": int(rows.size),
+                 "n_images_compared": n, "ref_triples_per_image": _f(n_ref / max(n_with_ref, 1)),
+                 "frac_gt_expressible": _f(n_expr / n_ref) if n_ref else float("nan"),
+                 "cfg": {"tau_plus": cfg.tau_plus, "gminus_range": list(cfg.gminus_range)}}
+    if n == 0:
+        return out
+    nan = float("nan")
+    for k in LABEL_KS:                                     # o controle exige ao menos duas imagens
+        out[f"recall@{k}"] = _f(np.mean([len(g & set(t[:k])) / len(g) for g, (t, _) in zip(gts, preds)]))
+        out[f"recall_control@{k}"] = _f(np.mean([len(gts[i] & set(preds[(i + 1) % n][0][:k])) / len(gts[i])
+                                                 for i in range(n)])) if n > 1 else nan
+    conf = np.concatenate([c for _, c in preds])
+    hit = np.concatenate([[t in g for t in tr] for g, (tr, _) in zip(gts, preds)]).astype(bool)
+    hit_ctrl = np.concatenate([[t in gts[i] for t in preds[(i + 1) % n][0]] for i in range(n)]).astype(bool)
+    conf_ctrl = np.concatenate([preds[(i + 1) % n][1] for i in range(n)])
+    lo, hi = cfg.gminus_range
+
+    def regions(c):
+        plus, band = c >= cfg.tau_plus, (c >= lo) & (c < hi)
+        return {"g_plus": plus, "g_minus_band": band, "other": ~plus & ~band}
+    reg, reg_ctrl = regions(conf), regions(conf_ctrl)
+    out["precision"] = {name: {"n_edges": int(reg[name].sum()),
+                               "precision": _f(hit[reg[name]].mean()) if reg[name].any() else float("nan"),
+                               "precision_control": _f(hit_ctrl[reg_ctrl[name]].mean()) if n > 1 and reg_ctrl[name].any() else nan}
+                        for name, _ in LABEL_REGIONS}
+    pred_counts = np.bincount(np.concatenate([np.asarray([x[1] for x in t[:20]], dtype=np.int64) for t, _ in preds]),
+                              minlength=n_pred).astype(np.float64)
+    out["predicate_js"] = _js_divergence(pred_counts, gt_pred_counts)
+    names = store.predicate_names
+    for key, cnt in (("top_predicates_generated", pred_counts), ("top_predicates_reference", gt_pred_counts)):
+        top = np.argsort(-cnt)[:10]
+        out[key] = [[names[i], _f(cnt[i] / max(cnt.sum(), 1))] for i in top if cnt[i] > 0]
+    return out
+
+
+def _label_rows():
+    rows = [("imagens comparadas", lambda r: r["n_images_compared"], "{:d}"),
+            ("triplas ref./imagem", lambda r: r["ref_triples_per_image"], "{:.1f}"),
+            ("ref. expressíveis (%)", lambda r: 100 * r["frac_gt_expressible"], "{:.1f}")]
+    for key, lab in (("recall", ""), ("recall_control", " controle")):
+        rows += [(f"R@{k}{lab} (%)", lambda r, m=f"{key}@{k}": 100 * r.get(m, np.nan), "{:.1f}") for k in LABEL_KS]
+    for key, lab in (("precision", ""), ("precision_control", " ctrl")):
+        rows += [(f"precisão {name}{lab} (%)", lambda r, n=n, m=key: 100 * r.get("precision", {}).get(n, {}).get(m, np.nan),
+                  "{:.1f}") for n, name in LABEL_REGIONS]
+    return rows + [("JS dos predicados", lambda r: r.get("predicate_js", np.nan), "{:.3f}")]
+
+
+def compare_label_reports(reports: Sequence[Dict], csv_path: Optional[str] = None) -> str:
+    """Tabela de texto (e, opcionalmente, CSV) de ``compare_with_labels``, uma coluna por par (dataset, SGG)."""
+    stats = {f"{r['dataset']}/{r['sgg']}": r for r in reports}
+    if not stats:
+        return ""
+    labels = list(stats)
+    w = max(max(len(l) for l in labels), 12) + 2
+    lines = ["".ljust(30) + "".join(l.rjust(w) for l in labels)]
+    table = []
+    for name, fn, fmt in _label_rows():
+        vals = []
+        for l in labels:
+            v = fn(stats[l])
+            vals.append("-" if v is None or (isinstance(v, float) and np.isnan(v)) else fmt.format(int(v) if "d" in fmt else v))
+        table.append([name] + vals)
+        lines.append(name.ljust(30) + "".join(x.rjust(w) for x in vals))
+    if csv_path:
+        import csv
+        with open(csv_path, "w", newline="", encoding="utf-8") as f:
+            wr = csv.writer(f)
+            wr.writerow(["metrica"] + labels)
+            wr.writerows(table)
+    return "\n".join(lines)
+
+
+def plot_label_comparison(reports: Sequence[Dict], out_path: str) -> str:
+    """Um painel por dataset em duas linhas: recall de triplas por K e precisão das arestas por região de confiança.
+
+    Cada gerador é uma barra, e o traço preto sobre a barra é o controle com as arestas de outra imagem.
+    """
+    from .plots import VARIANT_STYLE, _INK, _MUTED, _plt
+    plt = _plt()
+    colors = [VARIANT_STYLE[v]["color"] for v in ("sg_soft_triple", "sg_hard_triple", "sg_soft_nbr", "sg_soft_mean")]
+    reports = [r for r in reports if r.get("n_images_compared")]
+    datasets = list(dict.fromkeys(r["dataset"] for r in reports))
+    sggs = sorted({r["sgg"] for r in reports}, key=lambda s: (s != "reltr", s))
+    fig, axes = plt.subplots(2, max(len(datasets), 1), figsize=(4.6 * max(len(datasets), 1), 6.8), squeeze=False)
+    width = 0.8 / max(len(sggs), 1)
+    for col, ds in enumerate(datasets):
+        for row, (cats, ylab) in enumerate((([(f"R@{k}", f"recall@{k}", f"recall_control@{k}") for k in LABEL_KS],
+                                             "tripletas de referência recuperadas (%)"),
+                                            ([(lab, n, n) for n, lab in LABEL_REGIONS], "arestas geradas corretas (%)"))):
+            ax = axes[row][col]
+            for j, sgg in enumerate(sggs):
+                r = next((x for x in reports if (x["dataset"], x["sgg"]) == (ds, sgg)), None)
+                if r is None:
+                    continue
+                for i, (cat, key, ckey) in enumerate(cats):
+                    if row == 0:
+                        v, cv = r[key], r[ckey]
+                    else:
+                        v, cv = r["precision"][key]["precision"], r["precision"][key]["precision_control"]
+                    xp = i - 0.4 + width * (j + 0.5)
+                    ax.bar(xp, 100 * v, width, color=colors[j % len(colors)], edgecolor="#fcfcfb", linewidth=2, zorder=3,
+                           label={"reltr": "RelTR", "egtr": "EGTR", "pix2grp": "Pix2Grp", "graphrcnn": "Graph R-CNN"}.get(sgg, sgg)
+                           if i == 0 else None)
+                    ax.hlines(100 * cv, xp - width / 2, xp + width / 2, color=_INK, lw=2, zorder=4,
+                              label="controle (arestas de outra imagem)" if i == 0 and j == 0 else None)
+            ax.set_xticks(range(len(cats))); ax.set_xticklabels([c[0] for c in cats], fontsize=8)
+            ax.set_ylim(0, 100); ax.set_ylabel(ylab, fontsize=9); ax.grid(axis="x", visible=False)
+            if row == 0:
+                ax.set_title(ds, fontsize=10, loc="left")
+    hl: Dict[str, object] = {}
+    for ax in axes.flat:
+        for h_, l_ in zip(*ax.get_legend_handles_labels()):
+            hl.setdefault(l_, h_)
+    fig.legend(list(hl.values()), list(hl), loc="lower center", ncol=min(len(hl), 5), fontsize=9, bbox_to_anchor=(0.5, -0.01))
+    fig.suptitle("Grafos gerados contra os rótulos (acerto por classe, sem caixas)", fontsize=11, x=0.01, ha="left", color=_MUTED)
+    fig.tight_layout(rect=(0, 0.06, 1, 1))
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+    fig.savefig(out_path, dpi=200, bbox_inches="tight"); plt.close(fig)
+    return out_path

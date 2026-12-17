@@ -14,6 +14,7 @@ plots = ["matplotlib>=3.5"]
 parquet = ["pandas", "pyarrow"]
 vg = ["ijson"]
 sgg = ["gdown"]
+train = ["transformers"]
 test = ["pytest", "matplotlib"]
 
 [tool.setuptools.packages.find]

@@ -129,14 +129,14 @@ class VisualGenomeCaptions(ImageCaptionDataset):
         return out
 
     @staticmethod
-    def _load_cached(path: str, cache_dir: str, tag: str, parser):
+    def _load_cached(path: str, cache_dir: str, tag: str, parser, key=int):
         if not os.path.exists(path):
             raise FileNotFoundError(path)
         stamp = f"{os.path.getsize(path)}_{int(os.path.getmtime(path))}"
         cache = os.path.join(cache_dir, f"vg_{tag}_{stamp}.json")
         if os.path.exists(cache):
             with open(cache, "r", encoding="utf-8") as f:
-                return {int(k): v for k, v in json.load(f).items()}
+                return {key(k): v for k, v in json.load(f).items()}
         data = parser(path)
         try:
             os.makedirs(cache_dir, exist_ok=True)

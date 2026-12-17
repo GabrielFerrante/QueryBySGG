@@ -282,7 +282,7 @@ COVERAGE_PANELS = (
     ("gain_cov_all", "Quanto a mais que o aleatório?", "diferença para o aleatório (p.p.)", 100.0, True),
     ("cov_plus", "Relações de alta confiança (g+)", "assinaturas de g+ cobertas (%)", 100.0, True),
     ("cov_minus", "Relações incertas (g-)", "assinaturas de g- cobertas (%)", 100.0, True),
-    ("F_coverage", "Cobertura de relações (função maximizada)", "cobertura de relações", 1.0, True),
+    ("F_coverage", "Cobertura de relações (função maximizada)", "pontuação de ganho", 1.0, True),
     ("n_new_sigs", "O lote ainda traz relações novas?", "assinaturas inéditas no lote", 1.0, False),
 )
 
@@ -401,4 +401,189 @@ def plot_all(runs_dir: str, out_dir: str, title: str = "", x: str = "cycle",
     paths += plot_gain_over_random(rows, out_dir, "cov_all", x, title, formats)
     paths += plot_selection_overlap(runs_dir, out_dir, title, formats)
     paths.append(write_final_summary(rows, os.path.join(out_dir, "final_summary.csv"), metrics))
+    return paths
+
+
+# ----------------------------------------------------------------------------- treino ao fim dos ciclos
+MAIN_METRIC = {"classification": ("accuracy", "acurácia no teste (%)"),
+               "contrastive": ("mean_recall", "recall médio de recuperação (%)")}
+_NAMES = {"nabirds": "NABirds", "catsdogs": "Dogs vs. Cats", "vg": "Visual Genome", "gqa": "GQA",
+          "reltr": "RelTR", "egtr": "EGTR", "pix2grp": "Pix2Grp", "graphrcnn": "Graph R-CNN"}
+_TEXT_COLS = ("dataset", "model", "task", "sgg", "variant")
+
+
+def load_training_results(paths: Sequence[str]) -> List[dict]:
+    """Lê e junta os ``results.csv`` de ``train_active_learning.py``. Colunas numéricas viram float (vazio é NaN)."""
+    rows = []
+    for path in paths:
+        with open(path, newline="", encoding="utf-8") as f:
+            for r in csv.DictReader(f):
+                rows.append({k: v if k in _TEXT_COLS else (float(v) if v not in ("", None) else float("nan"))
+                             for k, v in r.items()})
+    if not rows:
+        raise ValueError(f"nenhum resultado em {list(paths)}")
+    return rows
+
+
+def _seed_stats(vals: Sequence[float]) -> Tuple[float, float, int]:
+    v = np.asarray(vals, dtype=np.float64)
+    v = v[~np.isnan(v)]
+    return (float(v.mean()), float(v.std()), int(v.size)) if v.size else (np.nan, 0.0, 0)
+
+
+def _fig_legend(fig, axes) -> None:
+    """Uma legenda para a figura, com as entradas de todos os painéis."""
+    hl: Dict[str, object] = {}
+    for ax in axes.flat:
+        for h_, l_ in zip(*ax.get_legend_handles_labels()):
+            hl.setdefault(l_, h_)
+    fig.legend(list(hl.values()), list(hl), loc="lower center", ncol=min(len(hl), 3), fontsize=9,
+               bbox_to_anchor=(0.5, -0.01))
+
+
+def plot_training_comparison(rows: Sequence[dict], out_dir: str, formats: Sequence[str] = ("png",)) -> List[str]:
+    """Figuras comparativas entre datasets, modelos e geradores de grafos.
+
+    ``curvas_desempenho``: um painel por dataset, modelo e gerador, com a métrica principal (acurácia ou recall médio)
+    em função das imagens rotuladas, ciclo a ciclo. As demais figuras usam o último ciclo.
+    ``comparativo_desempenho``: um painel por dataset e modelo, com a métrica principal por
+    gerador e estratégia. ``comparativo_cobertura``: o mesmo arranjo com a cobertura de assinaturas no último ciclo.
+    ``ganho_sobre_aleatorio``: diferença pareada por semente entre cada estratégia e o aleatório, em pontos
+    percentuais da métrica principal, com todos os datasets no mesmo eixo. Média entre sementes e barra (ou faixa) de um
+    desvio padrão. Os números vão para ``curvas_desempenho.csv``, ``comparativo.csv`` e ``ganho_sobre_aleatorio.csv``.
+    """
+    plt = _plt()
+    os.makedirs(out_dir, exist_ok=True)
+    paths: List[str] = []
+    last: Dict[tuple, float] = {}
+    for r in rows:
+        k = (r["dataset"], r["model"], r["sgg"])
+        last[k] = max(last.get(k, 0.0), r.get("cycle", 0.0))
+    all_rows, rows = rows, [r for r in rows if r.get("cycle", 0.0) == last[(r["dataset"], r["model"], r["sgg"])]]
+
+    curve_panels = list(dict.fromkeys((r["dataset"], r["model"], r["task"], r["sgg"]) for r in all_rows))
+    nc = min(len(curve_panels), 2); nr = int(np.ceil(len(curve_panels) / nc))
+    fig, axes = plt.subplots(nr, nc, figsize=(5.2 * nc, 3.6 * nr), squeeze=False)
+    long_rows = []
+    for ax, (ds, model, task, sgg) in zip(axes.flat, curve_panels):
+        metric, ylab = MAIN_METRIC[task]
+        sub = [r for r in all_rows if (r["dataset"], r["model"], r["sgg"]) == (ds, model, sgg)]
+        agg = _scaled(aggregate(sub, metric), 100.0, True)
+        _draw(ax, agg, "n_labeled")
+        ax.set_title(f"{_NAMES.get(ds, ds)} · {model} · {_NAMES.get(sgg, sgg)}", fontsize=10, loc="left")
+        ax.set_ylabel(ylab, fontsize=9); ax.set_xlabel("imagens rotuladas", fontsize=9)
+        for v, a_ in agg.items():
+            for i in range(a_["cycle"].size):
+                long_rows.append([ds, model, sgg, metric, v, int(a_["cycle"][i]), a_["n_labeled"][i], a_["mean"][i],
+                                  a_["std"][i], int(a_["n_seeds"][i])])
+    for ax in list(axes.flat)[len(curve_panels):]:
+        ax.set_visible(False)
+    _fig_legend(fig, axes)
+    fig.suptitle(f"Desempenho por ciclo (média de {len({r['seed'] for r in all_rows})} sementes, faixa de 1 desvio padrão)",
+                 fontsize=11, x=0.01, ha="left", color=_MUTED)
+    fig.tight_layout(rect=(0, 0.08, 1, 1))
+    paths += _save(fig, os.path.join(out_dir, "curvas_desempenho"), formats)
+    plt.close(fig)
+    with open(os.path.join(out_dir, "curvas_desempenho.csv"), "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["dataset", "model", "sgg", "metric", "variant", "cycle", "n_labeled", "mean_pct", "std_pct", "n_seeds"])
+        w.writerows(long_rows)
+    paths.append(os.path.join(out_dir, "curvas_desempenho.csv"))
+    panels = list(dict.fromkeys((r["dataset"], r["model"], r["task"]) for r in rows))
+    sggs = sorted({r["sgg"] for r in rows}, key=lambda s: (s != "reltr", s))
+    variants = _order(dict.fromkeys(r["variant"] for r in rows))
+
+    def group(filt) -> Dict[Tuple[str, str], List[dict]]:
+        out: Dict[Tuple[str, str], List[dict]] = {}
+        for r in rows:
+            if filt(r):
+                out.setdefault((r["sgg"], r["variant"]), []).append(r)
+        return out
+
+    table = []
+    numeric = [k for k in rows[0] if k not in _TEXT_COLS and k not in ("seed", "cycle")]
+    for ds, model, task in panels:
+        for (sgg, v), rs in group(lambda r: (r["dataset"], r["model"]) == (ds, model)).items():
+            for m in numeric:
+                table.append([ds, model, sgg, v, m, *_seed_stats([r.get(m, np.nan) for r in rs])])
+    with open(os.path.join(out_dir, "comparativo.csv"), "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f); w.writerow(["dataset", "model", "sgg", "variant", "metric", "mean", "std", "n_seeds"]); w.writerows(table)
+    paths.append(os.path.join(out_dir, "comparativo.csv"))
+
+    width = 0.8 / max(len(variants), 1)
+    for fname, title, metric_of in (
+            ("comparativo_desempenho", "Desempenho no último ciclo", lambda task: MAIN_METRIC[task]),
+            ("comparativo_cobertura", "Cobertura de assinaturas no último ciclo",
+             lambda task: ("cov_all", "assinaturas do pool cobertas (%)"))):
+        nc = min(len(panels), 2); nr = int(np.ceil(len(panels) / nc))
+        fig, axes = plt.subplots(nr, nc, figsize=(5.2 * nc, 3.6 * nr), squeeze=False)
+        for ax, (ds, model, task) in zip(axes.flat, panels):
+            metric, ylab = metric_of(task)
+            g = group(lambda r: (r["dataset"], r["model"]) == (ds, model))
+            labeled = set()
+            for k, v in enumerate(variants):
+                s_ = _style(v, k)
+                for x, sgg in enumerate(sggs):
+                    if (sgg, v) not in g:
+                        continue
+                    mean, sd, n = _seed_stats([r.get(metric, np.nan) for r in g[(sgg, v)]])
+                    xp = x - 0.4 + width * (k + 0.5)
+                    ax.bar(xp, 100 * mean, width, color=s_["color"], edgecolor="#fcfcfb", linewidth=2, zorder=3,
+                           label=None if v in labeled else s_["label"])
+                    labeled.add(v)
+                    if sd > 0:
+                        ax.errorbar(xp, 100 * mean, yerr=100 * sd, color=_INK, lw=1, capsize=3, zorder=4)
+                    ax.text(xp, 100 * (mean + sd) + 1, f"{100 * mean:.1f}", ha="center", va="bottom", fontsize=7, color=_INK)
+            ax.set_xticks(range(len(sggs))); ax.set_xticklabels([_NAMES.get(s, s) for s in sggs])
+            ax.set_ylim(0, 108); ax.set_ylabel(ylab, fontsize=9); ax.grid(axis="x", visible=False)
+            ax.set_title(f"{_NAMES.get(ds, ds)} · {model}", fontsize=10, loc="left")
+        for ax in list(axes.flat)[len(panels):]:
+            ax.set_visible(False)
+        _fig_legend(fig, axes)
+        n_seeds = len({r["seed"] for r in rows})
+        fig.suptitle(f"{title} (média de {n_seeds} sementes, barra de 1 desvio padrão)", fontsize=11, x=0.01, ha="left",
+                     color=_MUTED)
+        fig.tight_layout(rect=(0, 0.08, 1, 1))
+        paths += _save(fig, os.path.join(out_dir, fname), formats)
+        plt.close(fig)
+
+    others = [v for v in variants if v != "random"]
+    if "random" not in variants or not others:
+        return paths
+    groups, gains = [], []
+    for ds, model, task in panels:
+        metric = MAIN_METRIC[task][0]
+        for sgg in sggs:
+            base = {r["seed"]: r[metric] for r in rows if (r["dataset"], r["model"], r["sgg"], r["variant"]) == (ds, model, sgg, "random")}
+            if not base:
+                continue
+            groups.append(f"{_NAMES.get(ds, ds)}\n{model}\n{_NAMES.get(sgg, sgg)}")
+            for v in others:
+                d = [100 * (r[metric] - base[r["seed"]]) for r in rows
+                     if (r["dataset"], r["model"], r["sgg"], r["variant"]) == (ds, model, sgg, v) and r["seed"] in base]
+                gains.append([ds, model, sgg, v, metric, *_seed_stats(d)])
+    if not groups:
+        return paths
+    w2 = 0.8 / len(others)
+    fig, ax = plt.subplots(figsize=(max(5.0, 1.5 * len(groups) + 1.5), 3.8))
+    ax.axhline(0, color=_MUTED, lw=1.0, zorder=1)
+    for k, v in enumerate(others):
+        s_ = _style(v, k)
+        pts = [g for g in gains if g[3] == v]
+        for gi, g in enumerate(pts):
+            xp = gi - 0.4 + w2 * (k + 0.5)
+            ax.bar(xp, g[5], w2, color=s_["color"], edgecolor="#fcfcfb", linewidth=2, zorder=3,
+                   label=s_["label"] if gi == 0 else None)
+            if g[6] > 0:
+                ax.errorbar(xp, g[5], yerr=g[6], color=_INK, lw=1, capsize=3, zorder=4)
+    ax.set_xticks(range(len(groups))); ax.set_xticklabels(groups, fontsize=8); ax.grid(axis="x", visible=False)
+    ax.set_ylabel("estratégia menos aleatório (p.p.)", fontsize=9)
+    ax.set_title("Ganho sobre o aleatório na métrica principal (acurácia ou recall médio), pareado por semente",
+                 fontsize=10, loc="left", color=_MUTED)
+    ax.legend(fontsize=8, loc="best")
+    fig.tight_layout()
+    paths += _save(fig, os.path.join(out_dir, "ganho_sobre_aleatorio"), formats)
+    plt.close(fig)
+    with open(os.path.join(out_dir, "ganho_sobre_aleatorio.csv"), "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f); w.writerow(["dataset", "model", "sgg", "variant", "metric", "mean_pp", "std_pp", "n_seeds"]); w.writerows(gains)
     return paths

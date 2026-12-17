@@ -1,22 +1,42 @@
 """Gera os grafos de cena de um dataset com RelTR, EGTR, Pix2Grp ou Graph R-CNN (etapa anterior ao aprendizado ativo).
 
-Exemplos::
-    
-    python scripts/generate_graphs.py --dataset coco --root G:/BASES/COCO --sgg reltr --repo RelTR --checkpoint ckpt/checkpoint0149.pth --out F:/GRAFOS/coco_reltr --device cuda
-    
-    python scripts/generate_graphs.py --dataset coco --root G:/BASES/COCO --sgg egtr --repo egtr --checkpoint "ckpt/egtr-epoch=03-validation_loss=1.71.ckpt" --egtr-config ckpt/config_egtr.json --out F:/GRAFOS/coco_egtr --device cuda --batch-size 2
+Exemplos, um por combinação de dataset e gerador (``--device cuda`` é o padrão)::
 
-    python scripts/generate_graphs.py --dataset vg --root G:/BASES/vg --sgg reltr --repo RelTR --checkpoint ckpt/checkpoint0149.pth --out F:/GRAFOS/vg_reltr --device cuda
+    # COCO
+    python scripts/generate_graphs.py --dataset coco --root G:/BASES/COCO --sgg reltr --repo RelTR --checkpoint ckpt/checkpoint0149.pth --out F:/GRAFOS/coco_reltr
 
-    python scripts/generate_graphs.py --dataset vg --root G:/BASES/vg --sgg egtr --repo egtr --checkpoint "ckpt/egtr-epoch=03-validation_loss=1.71.ckpt" --egtr-config ckpt/config_egtr.json --out F:/GRAFOS/vg_egtr --device cuda --batch-size 2
+    python scripts/generate_graphs.py --dataset coco --root G:/BASES/COCO --sgg egtr --repo egtr --checkpoint "ckpt/egtr-epoch=03-validation_loss=1.71.ckpt" --egtr-config ckpt/config_egtr.json --out F:/GRAFOS/coco_egtr --batch-size 2
 
-    python scripts/generate_graphs.py --dataset gqa --root G:/BASES/GQA --sgg reltr --repo RelTR --checkpoint ckpt/checkpoint0149.pth --out F:/GRAFOS/gqa_reltr --device cuda
+    python scripts/generate_graphs.py --dataset coco --root G:/BASES/COCO --sgg pix2grp --repo Pix2Grp_CVPR2024 --checkpoint Pix2Grp_CVPR2024/ckpt/vg_sgg.pth --out F:/GRAFOS/coco_pix2grp --batch-size 6
 
-    python scripts/generate_graphs.py --dataset gqa --root G:/BASES/GQA --sgg egtr --repo egtr --checkpoint "ckpt/egtr-epoch=03-validation_loss=1.71.ckpt" --egtr-config ckpt/config_egtr.json --out F:/GRAFOS/gqa_egtr --device cuda --batch-size 2
+    python scripts/generate_graphs.py --dataset coco --root G:/BASES/COCO --sgg graphrcnn --repo Graph-RCNN --checkpoint ckpt/sg_baseline_ckpt.pth --out F:/GRAFOS/coco_graphrcnn --batch-size 2
 
-    python scripts/generate_graphs.py --dataset coco --root G:/BASES/COCO --sgg pix2grp --repo Pix2Grp_CVPR2024 --checkpoint Pix2Grp_CVPR2024/ckpt/vg_sgg.pth --out F:/GRAFOS/coco_pix2grp --device cuda --batch-size 4
+    # VG
+    python scripts/generate_graphs.py --dataset vg --root G:/BASES/vg --sgg reltr --repo RelTR --checkpoint ckpt/checkpoint0149.pth --out F:/GRAFOS/vg_reltr
 
-    python scripts/generate_graphs.py --dataset coco --root G:/BASES/COCO --sgg graphrcnn --repo Graph-RCNN --checkpoint ckpt/sg_baseline_ckpt.pth --out F:/GRAFOS/coco_graphrcnn --device cuda --batch-size 2
+    python scripts/generate_graphs.py --dataset vg --root G:/BASES/vg --sgg egtr --repo egtr --checkpoint "ckpt/egtr-epoch=03-validation_loss=1.71.ckpt" --egtr-config ckpt/config_egtr.json --out F:/GRAFOS/vg_egtr --batch-size 2
+
+    python scripts/generate_graphs.py --dataset vg --root G:/BASES/vg --sgg pix2grp --repo Pix2Grp_CVPR2024 --checkpoint Pix2Grp_CVPR2024/ckpt/vg_sgg.pth --out F:/GRAFOS/vg_pix2grp --batch-size 6
+
+    python scripts/generate_graphs.py --dataset vg --root G:/BASES/vg --sgg graphrcnn --repo Graph-RCNN --checkpoint ckpt/sg_baseline_ckpt.pth --out F:/GRAFOS/vg_graphrcnn --batch-size 2
+
+    # GQA
+    python scripts/generate_graphs.py --dataset gqa --root G:/BASES/GQA --sgg reltr --repo RelTR --checkpoint ckpt/checkpoint0149.pth --out F:/GRAFOS/gqa_reltr
+
+    python scripts/generate_graphs.py --dataset gqa --root G:/BASES/GQA --sgg egtr --repo egtr --checkpoint "ckpt/egtr-epoch=03-validation_loss=1.71.ckpt" --egtr-config ckpt/config_egtr.json --out F:/GRAFOS/gqa_egtr --batch-size 2
+
+    python scripts/generate_graphs.py --dataset gqa --root G:/BASES/GQA --sgg pix2grp --repo Pix2Grp_CVPR2024 --checkpoint Pix2Grp_CVPR2024/ckpt/vg_sgg.pth --out F:/GRAFOS/gqa_pix2grp --batch-size 6
+
+    python scripts/generate_graphs.py --dataset gqa --root G:/BASES/GQA --sgg graphrcnn --repo Graph-RCNN --checkpoint ckpt/sg_baseline_ckpt.pth --out F:/GRAFOS/gqa_graphrcnn --batch-size 2
+
+    # LAION
+    python scripts/generate_graphs.py --dataset laion --root G:/BASES/LAION50G/images --sgg reltr --repo RelTR --checkpoint ckpt/checkpoint0149.pth --out F:/GRAFOS/laion_reltr
+
+    python scripts/generate_graphs.py --dataset laion --root G:/BASES/LAION50G/images --sgg egtr --repo egtr --checkpoint "ckpt/egtr-epoch=03-validation_loss=1.71.ckpt" --egtr-config ckpt/config_egtr.json --out F:/GRAFOS/laion_egtr --batch-size 2
+
+    python scripts/generate_graphs.py --dataset laion --root G:/BASES/LAION50G/images --sgg pix2grp --repo Pix2Grp_CVPR2024 --checkpoint Pix2Grp_CVPR2024/ckpt/vg_sgg.pth --out F:/GRAFOS/laion_pix2grp --batch-size 6
+
+    python scripts/generate_graphs.py --dataset laion --root G:/BASES/LAION50G/images --sgg graphrcnn --repo Graph-RCNN --checkpoint ckpt/sg_baseline_ckpt.pth --out F:/GRAFOS/laion_graphrcnn --batch-size 2
 
 O Graph R-CNN (ECCV 2018, variante sg_baseline) usa os pesos ``sg_baseline_ckpt.pth`` fornecidos pelo usuário, sem download
 automático. Exige ``pip install yacs easydict`` e roda no Python e PyTorch atuais por meio de substitutos injetados em
@@ -24,10 +44,14 @@ automático. Exige ``pip install yacs easydict`` e roda no Python e PyTorch atua
 imagem (RTX 3060). As probabilidades são baixas (não estão na escala do RelTR), e a seleção usa as confianças alinhadas.
 
 O Pix2Grp (CVPR 2024) é o terceiro gerador. O repositório é um fork do LAVIS e exige ambiente próprio (Python 3.8,
-PyTorch 2.0 e ``transformers`` 4.29.2, ver ``Pix2Grp_CVPR2024/requirements_pix2sgg.txt``) com os pacotes do ``sgal``. Os
+PyTorch 2.0 e ``transformers`` 4.29.2, ver ``Pix2Grp_CVPR2024/requirements_pix2sgg.txt``), que é o ``egtr-eval`` neste computador, com os pacotes do ``sgal``. Os
 pesos ``vg_sgg.pth`` (cerca de 920 MB) são baixados do Hugging Face se faltarem. A geração amostra tokens, e ``--seed``
 fixa a semente de cada lote. Os escores do modelo não são probabilidades (ver ``sgal/sgg/pix2grp.py``), então a seleção
 e a análise usam as confianças alinhadas à escala do RelTR.
+
+Para o LAION, ``--root`` é a pasta de imagens no formato do ``img2dataset`` (``<passo>/<lote>/<chave>.jpg`` com a legenda
+em ``<chave>.json``). Sem manifesto, todas as imagens abaixo da raiz são listadas, o que demora em pastas grandes. Para
+usar um manifesto, acrescentar ``--laion-manifest <arquivo>``, e para uma amostra reprodutível, ``--subset-size N``.
 
 Para o GQA, ``--root`` deve conter ``images/images/*.jpg`` (ou ``images/*.jpg``). O dataset não tem legendas, e só as
 imagens são usadas na geração. Para testar antes de rodar as 148.854 imagens, acrescentar ``--subset-size 500``.

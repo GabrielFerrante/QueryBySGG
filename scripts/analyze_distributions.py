@@ -26,14 +26,27 @@ separadas, e repetir os mesmos limiares sobrescreve a subpasta correspondente.
 Saídas na subpasta: um JSON e PNGs por par (dataset, SGG), ``comparison.txt``, ``confidence_cdf.png``,
 ``confidence_boxplot.png`` (números em ``confidence_boxplot.csv``) e, com
 ``--dataset-stats``, um JSON por dataset mais ``datasets_comparison.txt`` e ``datasets_comparison.csv``.
+
+Diferença para os rótulos (``--labels``, mesmo formato de ``--dataset-stats``): os grafos gerados são comparados com
+os grafos anotados do dataset, por classe e sem caixas. Só datasets com grafo de referência servem::
+
+    --labels vg=vg,G:/BASES/vg,relationships_file=scene_graphs.json gqa=gqa,G:/BASES/GQA,scene_graphs_dir=sceneGraphs
+
+Cada conjunto de ``--graphs`` do mesmo dataset é comparado, nas confianças da escala de ``--align-to``. Medidas:
+fração das tripletas de referência expressíveis no vocabulário do gerador (VG150), recall das tripletas de referência
+nas 20, 50 e 100 melhores arestas, precisão das arestas geradas em g+, na faixa de g- e no restante, e divergência de
+Jensen-Shannon entre os predicados gerados e os de referência. O controle repete as medidas com as arestas de outra
+imagem. Saídas: ``labels_<dataset>_<sgg>.json``, ``labels_comparison.txt``, ``labels_comparison.csv`` e
+``labels_comparison.png``. ``--max-images`` também limita esta comparação a uma amostra.
 """
 import argparse
 import json
 import os
 
 import _common as C
-from sgal.analysis import (analysis_dir_name, analyze_dataset, analyze_graph_store, compare_datasets, compare_reports, plot_comparison,
-                           plot_confidence_boxplot, plot_report)
+from sgal.analysis import (analysis_dir_name, analyze_dataset, analyze_graph_store, compare_datasets, compare_label_reports,
+                           compare_reports, compare_with_labels, plot_comparison, plot_confidence_boxplot,
+                           plot_label_comparison, plot_report)
 from sgal.datasets import build_dataset_from_spec
 from sgal.graphs import QuantileAligner, SceneGraphStore
 
@@ -49,7 +62,11 @@ def main():
     p.add_argument("--coco-ann-file", default=None)
     p.add_argument("--coco-image-dir", default=None)
     p.add_argument("--laion-manifest", default=None)
-    p.add_argument("--max-images", type=int, default=None, help="limita a análise a uma amostra (padrão: dataset inteiro)")
+    p.add_argument("--labels", nargs="*", default=[], metavar="RÓTULO=TIPO,RAIZ[,CHAVE=VALOR]",
+                   help="datasets com grafo de referência para medir a diferença entre os grafos gerados e os rótulos, "
+                        "ex.: vg=vg,G:/BASES/vg,relationships_file=scene_graphs.json (ver docstring)")
+    p.add_argument("--max-images", type=int, default=None,
+                   help="limita a análise dos datasets e a comparação com os rótulos a uma amostra (padrão: tudo)")
     p.add_argument("--align-to", default='reltr', metavar="SGG",
                    help="alinha a escala das confianças de cada gerador à do gerador indicado (ex.: reltr), por dataset, "
                         "com mapeamento de quantis. Torna distribuições e limiares comparáveis entre SGG. "
@@ -113,6 +130,28 @@ def main():
         table = compare_datasets(all_stats, os.path.join(a.out, "datasets_comparison.csv"))
         open(os.path.join(a.out, "datasets_comparison.txt"), "w", encoding="utf-8").write(table + "\n")
         print("\n" + table)
+
+    label_reports = []
+    for spec in a.labels:
+        _, ds = build_dataset_from_spec(spec)
+        if len(ds) and ds.reference_triples(0) is None:
+            p.error(f"--labels {spec!r}: o dataset não tem grafo de referência (ver docstring)")
+        group = [s for s in stores if s.meta.get("dataset") == ds.name]
+        if not group:
+            p.error(f"--labels {spec!r}: nenhum conjunto de --graphs é do dataset {ds.name!r}")
+        for store in group:
+            d_idx = store.dataset_index
+            if d_idx.max() >= len(ds) or any(store.image_keys[r] != ds.image_key(int(d)) for r, d in enumerate(d_idx)):
+                p.error(f"--labels {spec!r}: as chaves de imagem dos grafos de {store.meta.get('sgg')} não correspondem ao dataset")
+            rep = compare_with_labels(store, ds, cfg, max_images=a.max_images)
+            rep["aligned_to"] = a.align_to if store.conf_transform is not None else None
+            json.dump(rep, open(os.path.join(a.out, f"labels_{rep['dataset']}_{rep['sgg']}.json"), "w"), indent=2)
+            label_reports.append(rep)
+    if label_reports:
+        table = compare_label_reports(label_reports, os.path.join(a.out, "labels_comparison.csv"))
+        open(os.path.join(a.out, "labels_comparison.txt"), "w", encoding="utf-8").write(table + "\n")
+        print("\n" + table)
+        print(plot_label_comparison(label_reports, os.path.join(a.out, "labels_comparison.png")))
 
 
 if __name__ == "__main__":

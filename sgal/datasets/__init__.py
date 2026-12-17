@@ -3,16 +3,19 @@ from typing import Dict, Optional, Tuple
 
 from .base import (ImageCaptionDataset, IndexedView, collate_image_captions, make_dataloader,
                    make_pool_dataloader)
+from .catsdogs import CatsVsDogs
 from .coco import CocoCaptions
 from .gqa import GQAImages
 from .laion import LaionSubset
+from .nabirds import NABirds
 from .visual_genome import VisualGenomeCaptions
 
-DATASETS = {"coco": CocoCaptions, "laion": LaionSubset, "vg": VisualGenomeCaptions, "gqa": GQAImages}
+DATASETS = {"coco": CocoCaptions, "laion": LaionSubset, "vg": VisualGenomeCaptions, "gqa": GQAImages,
+            "nabirds": NABirds, "catsdogs": CatsVsDogs}
 
 
 def build_dataset(name: str, root: str, **kwargs) -> ImageCaptionDataset:
-    """Cria um dataset pelo nome ('coco', 'laion', 'vg' ou 'gqa')."""
+    """Cria um dataset pelo nome ('coco', 'laion', 'vg', 'gqa', 'nabirds' ou 'catsdogs')."""
     try:
         return DATASETS[name.lower()](root, **kwargs)
     except KeyError:

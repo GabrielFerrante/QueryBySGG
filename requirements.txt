@@ -11,6 +11,7 @@ pyarrow
 gdown                # download automático dos pesos (Google Drive). Requer também o git no PATH
 ijson                # leitura em fluxo dos JSON grandes do Visual Genome (menos RAM)
 pytest               # testes
+transformers         # CLIP ViT-B/16 em scripts/train_active_learning.py
 
 # Exigidas pelos repositórios dos SGG (não pelo sgal):
 #   RelTR : scipy (matcher), matplotlib no demo do repositório   -> https://github.com/yrcong/RelTR

@@ -27,7 +27,7 @@ tests/             90 testes (pytest)
 
 ## Instalação
 
-O ambiente padrão é o `sg` (`conda activate sg`), e o segundo é o `egtr-eval`. Os comandos abaixo e os da seção seguinte pressupõem o `sg` ativo.
+O ambiente padrão é o `sg` (`conda activate sg`), e o segundo é o `egtr-eval` (Python 3.8, dedicado ao Pix2Grp). Os comandos abaixo e os da seção seguinte pressupõem o `sg` ativo.
 
 ```
 pip install -e .            # numpy, torch, torchvision, Pillow
@@ -38,7 +38,7 @@ pip install gdown           # download dos pesos de RelTR e EGTR (e git no PATH)
 pip install yacs easydict   # Graph R-CNN
 ```
 
-Os dois modelos de SGG são carregados a partir dos repositórios originais clonados localmente, que trazem dependências próprias: RelTR exige `scipy`, e EGTR exige `transformers==4.18.0`, `timm==0.5.4`, `pytorch-lightning==1.6.4` e `pycocotools`. Por esse conflito de versões, recomenda-se um ambiente separado para a etapa de geração de grafos. O Pix2Grp (fork do LAVIS) exige Python 3.8, PyTorch 2.0 e `transformers==4.29.2`, também em ambiente próprio. A etapa de seleção depende apenas de NumPy.
+Os dois modelos de SGG são carregados a partir dos repositórios originais clonados localmente, que trazem dependências próprias: RelTR exige `scipy`, e EGTR exige `transformers==4.18.0`, `timm==0.5.4`, `pytorch-lightning==1.6.4` e `pycocotools`. Por esse conflito de versões, recomenda-se um ambiente separado para a etapa de geração de grafos. O Pix2Grp (fork do LAVIS) exige Python 3.8, PyTorch 2.0 e `transformers==4.29.2`, em ambiente próprio (`egtr-eval`, sem WSL no Windows, com a lista de pacotes em `.claude/docs/pipeline-e-comandos.md`). A etapa de seleção depende apenas de NumPy.
 
 O Pix2Grp e o Graph R-CNN estão clonados na raiz do repositório e são aceitos em `--sgg`:
 

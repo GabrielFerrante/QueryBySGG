@@ -278,13 +278,18 @@ def _ensure_weights(name: str, dest: Path, log: Callable[[str], None]) -> Path:
     return dest
 
 
+def _absolute(path) -> Path:
+    """Caminho absoluto e normalizado, mesmo se inexistente (``Path.resolve`` não o faz no Python 3.8 do Windows)."""
+    return Path(os.path.abspath(Path(path).expanduser()))
+
+
 def _resolve_paths(name: str, base: Path, override: Optional[dict]) -> tuple:
     """Caminhos de repositório e pesos: os informados em ``override`` ou os padrões sob ``base``."""
     spec = SGG_ASSETS[name]
     ov = override or {}
-    repo = Path(ov["repo_path"]).expanduser().resolve() if ov.get("repo_path") else base / spec["repo_dir"]
+    repo = _absolute(ov["repo_path"]) if ov.get("repo_path") else base / spec["repo_dir"]
     if ov.get("weights_path"):
-        wdest = Path(ov["weights_path"]).expanduser().resolve()
+        wdest = _absolute(ov["weights_path"])
     else:
         rel = spec["weights"]["dest"]
         prefix = spec["repo_dir"] + "/"
@@ -307,7 +312,7 @@ def ensure_sgg(names: Sequence[str] = ("reltr", "egtr"), base_dir: str = "sgg_mo
     ``SGGAssetError`` se algo faltar. A variável de ambiente ``SGAL_SKIP_SGG_CHECK=1`` desativa a verificação
     (devolve os caminhos esperados sem checar). Levanta ``SGGAssetError`` em qualquer falha.
     """
-    base = Path(base_dir).expanduser().resolve()
+    base = _absolute(base_dir)
     out: Dict[str, dict] = {}
     for n in names:
         if n not in SGG_ASSETS:

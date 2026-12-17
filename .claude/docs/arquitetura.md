@@ -48,6 +48,16 @@ figuras e tabelas CSV
 - `build_dataset_from_spec` interpreta `rótulo=tipo,raiz[,chave=valor]` para analisar vários datasets de uma vez.
 - O dataset deve ser criado com `transform=None` na geração de grafos, pois o pré-processamento pertence ao SGG.
 
+## Diferença para os rótulos
+
+`compare_with_labels` (`sgal/analysis.py`) compara as arestas de um `SceneGraphStore` com `dataset.reference_triples` (VG e GQA). `compare_label_reports` e `plot_label_comparison` organizam vários pares (dataset, SGG).
+
+## Treino (`sgal/training.py`, `scripts/train_active_learning.py`)
+
+- O pool é o store recortado (`SceneGraphStore.subset`) sem a divisão de teste. `run_experiments` recebe `strata` (classes) para a base inicial balanceada (`balanced_sample` em `sgal/cycle.py`).
+- Após a seleção, `train_resnet50` ou `train_clip` treina, para cada ciclo `k`, com `ledger.labeled_indices(upto_cycle=k)` e avalia no teste. `classification_metrics` e `retrieval_metrics` calculam as métricas clássicas.
+- `plot_training_comparison` (`sgal/plots.py`) junta os `results.csv` de várias execuções.
+
 ## GPU e CPU
 
-Somente a inferência do SGG usa GPU. Leitura de imagens, seleção, análise e gráficos rodam em CPU. A geração usa precisão total e não usa `pin_memory`.
+Somente a inferência do SGG e o treino da etapa final usam GPU. Leitura de imagens, seleção, análise e gráficos rodam em CPU. A geração usa precisão total e não usa `pin_memory`.

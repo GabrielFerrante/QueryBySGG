@@ -7,6 +7,7 @@ Repositório de experimentos da tese de doutorado em Visão Computacional (apren
 - Os ciclos de aprendizado ativo são **simulados sem treinar nenhum modelo**. O foco é somente a seleção de imagens por ciclo sob um orçamento fixo.
 - Existe uma única base incremental. Após cada seleção, o rótulo verdadeiro das imagens escolhidas é revelado (legendas e, quando existir, o grafo de referência) e elas passam a integrar a base rotulada.
 - O VLM não participa da seleção. Os modelos da tese (DINOv3 ViT-B/16, Qwen3-Embedding-0.6B e Qwen3-0.6B-Base) pertencem a outra etapa e não são usados aqui.
+- Exceção (14/12/2026): `scripts/train_active_learning.py` treina e avalia, em cada ciclo, uma ResNet-50 (NABirds, Dogs vs. Cats) ou um CLIP ViT-B/16 (Visual Genome, GQA) com a base rotulada. O modelo não participa da seleção.
 - Os grafos de cena são gerados **uma única vez, antes do aprendizado ativo**, por dois modelos de SGG da literatura (RelTR e EGTR, ambos treinados no VG150). Todos os ciclos e variantes reutilizam o mesmo `SceneGraphStore`.
 - Datasets: COCO (imagens e legendas), subconjunto do LAION e Visual Genome 100K.
 - Experimentos usam dados reais. Os dados sintéticos de `sgal/testing.py` existem apenas para os testes.
@@ -33,9 +34,10 @@ sgal/experiments.py   build_variants e run_experiments
 sgal/generation.py    geração dos grafos em shards retomáveis
 sgal/analysis.py      distribuições dos datasets e das confianças
 sgal/plots.py         gráficos dos ciclos
-sgal/datasets/        COCO, LAION, Visual Genome
+sgal/training.py      treino e métricas de ResNet-50 e CLIP por ciclo
+sgal/datasets/        COCO, LAION, Visual Genome, GQA, NABirds, Dogs vs. Cats
 sgal/sgg/             RelTR, EGTR e assets.py (clonagem e download automáticos)
-scripts/              generate_graphs, analyze_distributions, run_experiment, plot_results
+scripts/              generate_graphs, analyze_distributions, run_experiment, plot_results, train_active_learning, plot_training
 tests/                pytest
 ```
 
@@ -46,6 +48,8 @@ python scripts/generate_graphs.py --dataset coco --root "G:/BASES/COCO" --sgg re
 python scripts/analyze_distributions.py --graphs graphs/coco_reltr --out analysis --tau-plus 0.8 --band-width 0.2
 python scripts/run_experiment.py --graphs graphs/coco_reltr --out runs/coco_reltr --cycles 10 --budget 500 --init-size 500 --seeds 0 1 2 --dataset coco --root "G:/BASES/COCO" --save-labels
 python scripts/plot_results.py --runs runs/coco_reltr --out figs/coco_reltr --formats png pdf
+python scripts/train_active_learning.py --dataset vg --root G:/BASES/vg --graphs-root F:/GRAFOS --out runs_treino --no-sgg-check
+python scripts/plot_training.py --runs runs_treino --out figs/treino --formats png pdf
 python -m pytest tests -q
 ```
 

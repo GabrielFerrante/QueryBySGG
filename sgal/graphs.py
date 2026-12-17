@@ -210,6 +210,27 @@ class SceneGraphStore:
             arrays["image_paths"] = np.concatenate([s.a["image_paths"] for s in stores])
         return cls(arrays, meta if meta is not None else stores[0].meta)
 
+    def subset(self, rows: Sequence[int]) -> "SceneGraphStore":
+        """Store só com as linhas ``rows``, na ordem dada. Mantém ``meta``, ``dataset_index`` e ``conf_transform``.
+
+        As linhas do novo store são renumeradas a partir de 0, o que muda a chave do sorteio de empates de g-.
+        """
+        from .strategies import gather_ptr
+        rows = np.asarray(rows, dtype=np.int64)
+        arrays: Dict[str, np.ndarray] = {}
+        for ptr, fields in (("obj_ptr", _OBJ_FIELDS), ("rel_ptr", _REL_FIELDS)):
+            p = self.a[ptr]
+            arrays[ptr] = np.concatenate([[0], np.cumsum(p[rows + 1] - p[rows])]).astype(np.int64)
+            pos = gather_ptr(p, rows)
+            for f in fields:
+                arrays[f] = self.a[f][pos]
+        for f in ("image_keys", "dataset_index", "valid", "image_paths"):
+            if f in self.a:
+                arrays[f] = self.a[f][rows]
+        out = SceneGraphStore(arrays, self.meta)
+        out.conf_transform = self.conf_transform
+        return out
+
     # ------------------------------------------------------------------ acesso
     def __len__(self) -> int:
         return int(self.rel_ptr.shape[0] - 1)

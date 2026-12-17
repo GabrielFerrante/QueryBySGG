@@ -1,6 +1,7 @@
 import pickle
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -48,12 +49,50 @@ def test_predict_with_stub_model_builds_targets_and_graphs():
             return [one, one], None, None
 
     g = object.__new__(Pix2GrpGenerator)
-    g.device, g.topk, g.max_len, g.min_len, g.seed, g.model = torch.device("cpu"), 100, 1024, 768, 0, Stub()
+    g.device, g.topk, g.max_len, g.min_len, g.seed, g.half, g.model = torch.device("cpu"), 100, 1024, 768, 0, False, Stub()
     graphs = g.predict([(torch.zeros(3, 8, 8), (480, 640)), (torch.zeros(3, 8, 8), (300, 200))])
     assert [x.n_rel for x in graphs] == [1, 1] and P[graphs[0].rel_pred[0]] == "riding"
     s = seen["samples"]
     assert s["image"].shape == (2, 3, 8, 8) and s["targets"][1]["orig_size"].tolist() == [300, 200]
     assert seen["kw"]["num_beams"] == 1 and seen["kw"]["max_length"] == 1024 and seen["kw"]["min_length"] == 768
+
+
+def test_half_model_keeps_heads_nms_and_scores_in_fp32(monkeypatch):
+    class Ops:
+        marker = 7
+
+        def batched_nms(self, boxes, scores, idxs, thr):
+            return boxes.dtype, scores.dtype
+
+    class Decoder(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.dense, self.ent_hs_input_proj = torch.nn.Linear(2, 2), torch.nn.Linear(2, 2)
+
+        def generate_from_encoder(self):
+            return SimpleNamespace(scores=(torch.ones(2, dtype=torch.float16),))
+
+        def pos_adapter(self, hs):
+            return hs[0].dtype
+
+    class Model(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.text_decoder = Decoder()
+
+        def _postprocess(self, x):
+            return x["s"].dtype
+
+    this = sys.modules[__name__]
+    monkeypatch.setattr(this, "box_ops", Ops(), raising=False)
+    g = object.__new__(Pix2GrpGenerator)
+    g.model = Model()
+    g._half_model()
+    d, half = g.model.text_decoder, torch.ones(1, dtype=torch.float16)
+    assert d.dense.weight.dtype == torch.float16 and d.ent_hs_input_proj.weight.dtype == torch.float32
+    assert d.generate_from_encoder().scores[0].dtype == torch.float32          # escores seguem para a CPU em fp32
+    assert d.pos_adapter([half]) == torch.float32 and g.model._postprocess({"s": half}) == torch.float32
+    assert this.box_ops.batched_nms(half, half, None, 0.5) == (torch.float32, torch.float32) and this.box_ops.marker == 7
 
 
 def test_preprocess_keeps_original_size_and_is_picklable():

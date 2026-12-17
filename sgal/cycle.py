@@ -2,7 +2,8 @@
 
 Cada execução parte de uma base inicial aleatória, que depende apenas de
 ``(seed, n_pool, init_size)`` e, portanto, é idêntica para todas as estratégias
-comparadas com a mesma semente. Em cada ciclo ``k = 1..K``:
+comparadas com a mesma semente. Com ``strata`` (classe de cada imagem do pool), a base inicial
+é balanceada entre as classes por ``balanced_sample``, com a mesma garantia. Em cada ciclo ``k = 1..K``:
 
 1. A estratégia escolhe até ``budget`` imagens do conjunto não rotulado.
 2. Uma etapa opcional de balanceamento (``balancer``) pode remover imagens do lote.
@@ -24,6 +25,26 @@ import numpy as np
 from .metrics import CoverageMetrics
 from .strategies import SelectionStrategy
 from .tracking import CycleRecord, LabelLedger, LabelRecord
+
+
+def balanced_sample(strata: Sequence[int], size: int, rng: np.random.Generator) -> np.ndarray:
+    """Sorteia ``size`` posições distribuídas igualmente entre as classes de ``strata``.
+
+    As classes recebem uma imagem por rodada, em ordem sorteada, até completar ``size``. Cada classe fica com o piso
+    ou o teto de ``size / n_classes``, e a sobra das classes com poucas imagens passa às demais.
+    """
+    strata = np.asarray(strata)
+    if size > strata.size:
+        raise ValueError(f"base inicial de {size} imagens excede o pool de {strata.size}")
+    order = rng.permutation(strata.size)
+    _, inv = np.unique(strata[order], return_inverse=True)
+    counts = np.bincount(inv)
+    by_class = np.argsort(inv, kind="stable")
+    rank = np.empty(strata.size, dtype=np.int64)          # posição da imagem dentro da classe, na ordem sorteada
+    rank[by_class] = np.arange(strata.size) - np.repeat(np.cumsum(counts) - counts, counts)
+    class_prio = rng.permutation(counts.size)[inv]
+    take = np.lexsort((class_prio, rank))[:size]
+    return np.sort(order[take]).astype(np.int64)
 
 
 @dataclass
@@ -65,18 +86,24 @@ class ActiveLearningLoop:
     def __init__(self, strategy: SelectionStrategy, n_pool: int, cfg: CycleConfig,
                  oracle: Optional[Oracle] = None,
                  balancer: Optional[Callable[[np.ndarray], np.ndarray]] = None,
-                 metrics: Optional[CoverageMetrics] = None):
+                 metrics: Optional[CoverageMetrics] = None, strata: Optional[Sequence[int]] = None):
         if cfg.init_size + cfg.budget > n_pool:
             raise ValueError("init_size + budget excede o tamanho do pool")
         self.strategy, self.n_pool, self.cfg = strategy, int(n_pool), cfg
         self.oracle, self.balancer, self.metrics = oracle, balancer, metrics
+        if strata is not None and len(strata) != self.n_pool:
+            raise ValueError("strata deve ter uma classe por imagem do pool")
+        self.strata = strata
         self.ledger = LabelLedger(self.n_pool, budget=cfg.budget)
 
     # ------------------------------------------------------------------
     def initialize(self) -> LabelLedger:
         cfg = self.cfg
         rng = np.random.default_rng([cfg.seed, 0])
-        init = np.sort(rng.choice(self.n_pool, size=cfg.init_size, replace=False)).astype(np.int64)
+        if self.strata is None:
+            init = np.sort(rng.choice(self.n_pool, size=cfg.init_size, replace=False)).astype(np.int64)
+        else:
+            init = balanced_sample(self.strata, cfg.init_size, rng)
         labels = self.oracle.query(init) if self.oracle else None
         m = self.metrics.update(init) if self.metrics else {}
         self.strategy.reset()
