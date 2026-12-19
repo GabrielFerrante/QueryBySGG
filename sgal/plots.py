@@ -5,7 +5,7 @@ Uso típico::
     from sgal.plots import plot_all
     plot_all("runs/coco_reltr", "figs/coco_reltr", title="COCO, RelTR", formats=("png", "pdf"))
 
-Cada gráfico mostra a média entre sementes e uma faixa de um desvio padrão. Variantes são
+Cada gráfico mostra a média entre sementes e uma faixa de um desvio padrão amostral (``ddof = 1``). Variantes são
 identificadas por cor, marcador e estilo de linha (a cor não é o único canal). Os dados agregados
 usados em cada figura são gravados em CSV (``curves_<métrica>.csv`` e ``final_summary.csv``),
 de modo que as figuras possam ser refeitas ou reformatadas depois.
@@ -26,6 +26,7 @@ VARIANT_STYLE: Dict[str, dict] = {
     "sg_hard_triple": dict(color="#eb6834", marker="s", ls="--", label="ablação: penalização dura", lw=1.8),
     "sg_soft_nbr": dict(color="#e87ba4", marker="D", ls=":", label="ablação: assinatura com vizinhança", lw=1.8),
     "sg_soft_mean": dict(color="#eda100", marker="P", ls="--", label="ablação: escore por média", lw=1.8),
+    "sg_soft_static": dict(color="#00b894", marker="v", ls="-.", label="ablação: contagens estáticas", lw=1.8),
     "random": dict(color="#6b6a66", marker="x", ls="-", label="aleatório (controle)", lw=1.6),
 }
 _FALLBACK = ["#e34948"]
@@ -75,8 +76,13 @@ def load_metrics_csv(path: str) -> List[dict]:
     return rows
 
 
+def _sd(v: np.ndarray) -> float:
+    """Desvio padrão amostral (``ddof = 1``). Com uma única semente vale 0, e sem nenhuma, NaN."""
+    return float(v.std(ddof=1)) if v.size > 1 else (0.0 if v.size else float("nan"))
+
+
 def aggregate(rows: Sequence[dict], metric: str) -> Dict[str, dict]:
-    """``{variante: {cycle, n_labeled, mean, std, n_seeds}}`` (média e desvio entre sementes, ignorando NaN)."""
+    """``{variante: {cycle, n_labeled, mean, std, n_seeds}}`` (média e desvio amostral entre sementes, ignorando NaN)."""
     out: Dict[str, dict] = {}
     for v in dict.fromkeys(r["variant"] for r in rows):
         rv = [r for r in rows if r["variant"] == v]
@@ -86,7 +92,7 @@ def aggregate(rows: Sequence[dict], metric: str) -> Dict[str, dict]:
             vals = np.array([r[metric] for r in rv if int(r["cycle"]) == c and metric in r], dtype=float)
             ok = vals[~np.isnan(vals)]
             mean.append(ok.mean() if ok.size else np.nan)
-            std.append(ok.std() if ok.size else np.nan)
+            std.append(_sd(ok))
             ns.append(ok.size)
             nl.append(np.nanmean([r["n_labeled"] for r in rv if int(r["cycle"]) == c]))
         out[v] = dict(cycle=np.array(cycles), n_labeled=np.array(nl), mean=np.array(mean), std=np.array(std),
@@ -148,6 +154,82 @@ def _write_curves_csv(agg: Dict[str, dict], path: str):
         for v, a in agg.items():
             for i in range(a["cycle"].size):
                 w.writerow([v, int(a["cycle"][i]), a["n_labeled"][i], a["mean"][i], a["std"][i], int(a["n_seeds"][i])])
+
+
+# ----------------------------------------------------------------------------- comparação pareada
+PROPOSAL = "sg_soft_triple"
+LOWER_IS_BETTER = frozenset({"repeat_rate", "intra_repeat_rate", "fill_frac", "redundancy"})
+PAIRED_METRICS = ("cov_all", "cov_plus", "cov_minus", "F_coverage", "intra_repeat_rate", "fill_frac")
+
+
+def aulc(x: Sequence[float], y: Sequence[float]) -> float:
+    """Área sob a curva de aprendizado pela regra do trapézio, dividida pela extensão de ``x``.
+
+    O resultado fica na unidade da métrica (a altura média da curva), o que permite comparar curvas de extensões
+    diferentes. Pontos com NaN são ignorados, e com um único ponto o valor é o próprio ponto.
+    """
+    x, y = np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64)
+    ok = ~(np.isnan(x) | np.isnan(y))
+    x, y = x[ok], y[ok]
+    if x.size == 0:
+        return float("nan")
+    if x.size == 1 or x[-1] == x[0]:
+        return float(y.mean())
+    return float(((y[1:] + y[:-1]) / 2 * np.diff(x)).sum() / (x[-1] - x[0]))
+
+
+def paired_comparison(rows: Sequence[dict], metrics: Sequence[str] = PAIRED_METRICS,
+                      proposal: str = PROPOSAL) -> List[dict]:
+    """Proposta contra cada alternativa, semente a semente, na AULC e no valor do último ciclo.
+
+    Para cada métrica, alternativa e estatística (``aulc`` ou ``final``): média e desvio amostral da proposta, da
+    alternativa e da diferença ``proposta - alternativa`` calculada em cada semente, e ``wins``, o número de sementes em
+    que a proposta é melhor (maior, ou menor nas métricas de ``LOWER_IS_BETTER``). Só entram as sementes comuns às
+    duas. A curva usa as imagens rotuladas no eixo horizontal.
+    """
+    curves: Dict[Tuple[str, int], List[dict]] = {}
+    for r in rows:
+        curves.setdefault((r["variant"], int(r["seed"])), []).append(r)
+    for rs in curves.values():
+        rs.sort(key=lambda r: r["cycle"])
+
+    def stats(v: str, s: int, m: str) -> Tuple[float, float]:
+        rs = curves[(v, s)]
+        y = np.array([r.get(m, np.nan) for r in rs], dtype=np.float64)
+        last = y[~np.isnan(y)]
+        return aulc([r["n_labeled"] for r in rs], y), (float(last[-1]) if last.size else float("nan"))
+
+    variants = _order(dict.fromkeys(r["variant"] for r in rows))
+    out: List[dict] = []
+    if proposal not in variants:
+        return out
+    for m in [m for m in metrics if m in rows[0]]:
+        for alt in [v for v in variants if v != proposal]:
+            seeds = sorted({s for v, s in curves if v == proposal} & {s for v, s in curves if v == alt})
+            if not seeds:
+                continue
+            pairs = [(stats(proposal, s, m), stats(alt, s, m)) for s in seeds]
+            for k, name in enumerate(("aulc", "final")):
+                p = np.array([a[k] for a, _ in pairs]); q = np.array([b_[k] for _, b_ in pairs])
+                d = p - q
+                ok = ~np.isnan(d)
+                better = d[ok] < 0 if m in LOWER_IS_BETTER else d[ok] > 0
+                out.append({"metric": m, "stat": name, "proposal": proposal, "alternative": alt,
+                            "proposal_mean": float(np.nanmean(p)), "proposal_std": _sd(p[~np.isnan(p)]),
+                            "alternative_mean": float(np.nanmean(q)), "alternative_std": _sd(q[~np.isnan(q)]),
+                            "delta_mean": float(d[ok].mean()) if ok.any() else float("nan"), "delta_std": _sd(d[ok]),
+                            "wins": int(better.sum()), "n_seeds": int(ok.sum())})
+    return out
+
+
+def write_paired_comparison(table: Sequence[dict], path: str, prefix: Optional[dict] = None) -> str:
+    """Grava a tabela de ``paired_comparison`` em CSV. ``prefix`` acrescenta colunas fixas (por exemplo, o dataset)."""
+    rows = [{**(prefix or {}), **r} for r in table]
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        if rows:
+            w = csv.DictWriter(f, fieldnames=list(rows[0]))
+            w.writeheader(); w.writerows(rows)
+    return path
 
 
 # ----------------------------------------------------------------------------- figuras
@@ -301,8 +383,11 @@ def plot_coverage(rows: Sequence[dict], out_dir: str, title: str = "", formats: 
     ``cobertura``: seis painéis em função das imagens rotuladas, cada um com uma pergunta no título (cobertura do pool,
     ganho pareado sobre o aleatório em pontos percentuais, cobertura de g+ e de g-, a função maximizada e assinaturas inéditas por
     lote, este sem a base inicial). ``cobertura_final``: cobertura no último ciclo por variante (todas, g+ e g-), com
-    o valor escrito na barra. Média entre sementes e faixa (ou barra de erro) de um desvio padrão. Os números das
-    figuras vão para ``cobertura_curvas.csv`` e ``cobertura_final.csv``.
+    o valor escrito na barra. ``cobertura_ultimos_ciclos``: cobertura, cobertura de g+, função maximizada e fração do
+    lote por preenchimento na metade final dos ciclos. Média entre sementes e faixa (ou barra de erro) de um desvio
+    padrão amostral. Os números das figuras vão para ``cobertura_curvas.csv``, ``cobertura_final.csv`` e
+    ``cobertura_ultimos_ciclos.csv``. ``comparacao_pareada.csv`` traz a proposta contra cada alternativa, semente a
+    semente, na AULC e no último ciclo (ver ``paired_comparison``).
     """
     plt = _plt()
     os.makedirs(out_dir, exist_ok=True)
@@ -373,6 +458,48 @@ def plot_coverage(rows: Sequence[dict], out_dir: str, title: str = "", formats: 
     plt.close(fig)
     with open(os.path.join(out_dir, "cobertura_final.csv"), "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f); w.writerow(["metric", "variant", "cycle", "n_labeled", "mean_pct", "std_pct"]); w.writerows(table)
+    paths += _plot_last_cycles(rows, out_dir, title, formats)
+    write_paired_comparison(paired_comparison(rows), os.path.join(out_dir, "comparacao_pareada.csv"))
+    return paths
+
+
+# (chave, título, eixo y, escala)
+LAST_CYCLE_PANELS = (
+    ("cov_all", "Cobertura do pool", "assinaturas do pool cobertas (%)", 100.0),
+    ("cov_plus", "Cobertura de g+", "assinaturas de g+ cobertas (%)", 100.0),
+    ("F_coverage", "Função maximizada", "pontuação de ganho", 1.0),
+    ("fill_frac", "Lote por preenchimento aleatório", "fração do lote (%)", 100.0),
+)
+
+
+def _plot_last_cycles(rows: Sequence[dict], out_dir: str, title: str, formats: Sequence[str]) -> List[str]:
+    """``cobertura_ultimos_ciclos``: os painéis de ``LAST_CYCLE_PANELS`` só na metade final dos ciclos (ciclo maior que
+    a metade do total), com o eixo vertical ajustado aos dados para que as diferenças entre variantes fiquem visíveis.
+    Os números vão para ``cobertura_ultimos_ciclos.csv``."""
+    panels = [p for p in LAST_CYCLE_PANELS if p[0] in rows[0]]
+    last = int(max(r["cycle"] for r in rows))
+    if not panels or last < 2:
+        return []
+    plt = _plt()
+    keep = [r for r in rows if r["cycle"] > last / 2]
+    fig, axes = plt.subplots(1, len(panels), figsize=(4.4 * len(panels), 3.5), squeeze=False)
+    long_rows = []
+    for ax, (key, q, ylab, k) in zip(axes[0], panels):
+        agg = _scaled(aggregate(keep, key), k, True)
+        _draw(ax, agg, "n_labeled")
+        ax.set_title(q, fontsize=10, loc="left"); ax.set_ylabel(ylab, fontsize=9); ax.set_xlabel("imagens rotuladas", fontsize=9)
+        for v, a in agg.items():
+            for i in range(a["cycle"].size):
+                long_rows.append([key, v, int(a["cycle"][i]), a["n_labeled"][i], a["mean"][i], a["std"][i], int(a["n_seeds"][i])])
+    h, l = axes[0][0].get_legend_handles_labels()
+    fig.legend(h, l, loc="lower center", ncol=min(len(l), 3), fontsize=9, bbox_to_anchor=(0.5, -0.02))
+    fig.suptitle(f"Últimos ciclos{': ' + title if title else ''}  (ciclos {int(last // 2) + 1} a {last}, média e faixa de 1 desvio padrão)",
+                 fontsize=11, x=0.01, ha="left", color=_MUTED)
+    fig.tight_layout(rect=(0, 0.14, 1, 1))
+    paths = _save(fig, os.path.join(out_dir, "cobertura_ultimos_ciclos"), formats)
+    plt.close(fig)
+    with open(os.path.join(out_dir, "cobertura_ultimos_ciclos.csv"), "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f); w.writerow(["metric", "variant", "cycle", "n_labeled", "mean", "std", "n_seeds"]); w.writerows(long_rows)
     return paths
 
 
@@ -428,7 +555,7 @@ def load_training_results(paths: Sequence[str]) -> List[dict]:
 def _seed_stats(vals: Sequence[float]) -> Tuple[float, float, int]:
     v = np.asarray(vals, dtype=np.float64)
     v = v[~np.isnan(v)]
-    return (float(v.mean()), float(v.std()), int(v.size)) if v.size else (np.nan, 0.0, 0)
+    return (float(v.mean()), _sd(v), int(v.size)) if v.size else (np.nan, 0.0, 0)
 
 
 def _fig_legend(fig, axes) -> None:
@@ -450,7 +577,9 @@ def plot_training_comparison(rows: Sequence[dict], out_dir: str, formats: Sequen
     gerador e estratégia. ``comparativo_cobertura``: o mesmo arranjo com a cobertura de assinaturas no último ciclo.
     ``ganho_sobre_aleatorio``: diferença pareada por semente entre cada estratégia e o aleatório, em pontos
     percentuais da métrica principal, com todos os datasets no mesmo eixo. Média entre sementes e barra (ou faixa) de um
-    desvio padrão. Os números vão para ``curvas_desempenho.csv``, ``comparativo.csv`` e ``ganho_sobre_aleatorio.csv``.
+    desvio padrão amostral. Os números vão para ``curvas_desempenho.csv``, ``comparativo.csv`` e
+    ``ganho_sobre_aleatorio.csv``. ``comparacao_pareada.csv`` traz, por dataset, modelo e gerador, a proposta contra
+    cada alternativa na métrica principal (AULC e último ciclo, ver ``paired_comparison``).
     """
     plt = _plt()
     os.makedirs(out_dir, exist_ok=True)
@@ -546,6 +675,13 @@ def plot_training_comparison(rows: Sequence[dict], out_dir: str, formats: Sequen
         fig.tight_layout(rect=(0, 0.08, 1, 1))
         paths += _save(fig, os.path.join(out_dir, fname), formats)
         plt.close(fig)
+
+    paired = []
+    for ds, model, task, sgg in curve_panels:
+        sub_rows = [r for r in all_rows if (r["dataset"], r["model"], r["sgg"]) == (ds, model, sgg)]
+        paired += [{"dataset": ds, "model": model, "sgg": sgg, **t}
+                   for t in paired_comparison(sub_rows, (MAIN_METRIC[task][0],))]
+    paths.append(write_paired_comparison(paired, os.path.join(out_dir, "comparacao_pareada.csv")))
 
     others = [v for v in variants if v != "random"]
     if "random" not in variants or not others:

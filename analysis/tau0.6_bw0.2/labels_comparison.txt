@@ -1,0 +1,17 @@
+                                  vg100k/reltr     vg100k/egtr  vg100k/pix2grp       gqa/reltr        gqa/egtr
+imagens comparadas                       89316           89316           89316           52111           52111
+triplas ref./imagem                       22.1            22.1            22.1            52.2            52.2
+ref. expressíveis (%)                     28.0            28.0            28.0             4.1             4.1
+R@20 (%)                                  41.1            36.3            27.6            38.7            35.5
+R@50 (%)                                  49.1            45.2            38.0            46.2            43.9
+R@100 (%)                                 51.4            50.9            43.9            48.5            49.6
+R@20 controle (%)                          3.1             2.8             2.1             3.3             3.1
+R@50 controle (%)                          4.2             3.8             3.1             4.2             4.2
+R@100 controle (%)                         4.6             4.6             4.1             4.7             5.0
+precisão g+ (%)                           44.4            38.0            21.0            23.2            26.1
+precisão faixa de g- (%)                  31.1            27.9            12.9            18.1            16.8
+precisão fora dos subgrafos (%)             6.0            13.2             2.0             3.6             7.8
+precisão g+ ctrl (%)                       2.4             2.1             1.2             1.5             2.2
+precisão faixa de g- ctrl (%)              2.0             1.9             0.8             1.2             1.4
+precisão fora dos subgrafos ctrl (%)             0.5             1.1             0.2             0.3             0.6
+JS dos predicados                        0.033           0.048           0.156           0.178           0.190

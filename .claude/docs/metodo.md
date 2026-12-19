@@ -49,6 +49,7 @@ Em g+, o peso de cada aresta é `c(e)` dividido pela soma das confianças de g+.
 4. Se o lote não puder ser completado, as vagas restantes são preenchidas por sorteio entre as imagens inelegíveis. As rejeitadas pela regra dura não entram no preenchimento, e o lote pode ficar menor que o orçamento.
 5. Gancho opcional de balanceamento: imagens removidas retornam ao conjunto não rotulado e podem ser selecionadas depois.
 6. As contagens da base só mudam em `commit`, após o balanceamento.
+7. Ablação de contagens estáticas (`counts = static`): o escore de cada candidata é calculado uma única vez com `n = n_R`, sem `n_B`, e entram as candidatas de maior escore, com o mesmo desempate e o mesmo preenchimento.
 
 ## Variantes executadas
 
@@ -58,6 +59,7 @@ Em g+, o peso de cada aresta é `c(e)` dividido pela soma das confianças de g+.
 | `sg_hard_triple` | hard | triple | sum |
 | `sg_soft_mean` | soft | triple | mean |
 | `sg_soft_nbr` | soft | triple_nbr | sum |
+| `sg_soft_static` | soft, contagens estáticas | triple | sum |
 | `random` (controle) | não se aplica | não se aplica | não se aplica |
 
 As sementes mestras padrão de `run_experiment.py` são 42, 43 e 44, e os sorteios de cada ciclo variam com o índice do ciclo.
@@ -76,3 +78,8 @@ Calculadas com a assinatura de referência `triple`, fixa e independente da vari
 - `ineligible_frac_pool`: fração inelegível do pool não rotulado antes da seleção.
 - `select_seconds`: tempo de seleção. É a única métrica que varia entre execuções iguais.
 - `eligible_frac_batch`, `tail_share_batch` e `pred_entropy`: fração elegível do lote, fração de assinaturas de cauda e entropia dos predicados.
+
+## Comparação entre variantes
+
+- AULC: área sob a curva da métrica em função das imagens rotuladas (regra do trapézio), dividida pela extensão do eixo.
+- Comparação pareada: diferença entre a proposta e cada alternativa, calculada semente a semente, na AULC e no último ciclo, com média, desvio padrão amostral e o número de sementes em que a proposta é melhor (`figuras/comparacao_pareada.csv`).

@@ -11,6 +11,7 @@ sg_soft_triple     caso padrão: penalização suave, assinatura tripla
 sg_hard_triple     ablação de penalidade: regra dura
 sg_soft_mean       ablação de escore: média sobre as assinaturas (score_mode = mean)
 sg_soft_nbr        ablação de assinatura: tripla + vizinhança de 1 salto
+sg_soft_static     ablação de contagens: estáticas, só da base rotulada (counts = static)
 =================  ===============================================================
 """
 from __future__ import annotations
@@ -45,6 +46,7 @@ def build_variants(store: SceneGraphStore, base_cfg: Optional[SubgraphConfig] = 
         "sg_soft_mean": SceneGraphStrategy(idx_triple, "soft", "sg_soft_mean", score_mode="mean"),
         "sg_soft_nbr": SceneGraphStrategy(
             build_subgraph_index(store, replace(base, signature="triple_nbr")), "soft", "sg_soft_nbr"),
+        "sg_soft_static": SceneGraphStrategy(idx_triple, "soft", "sg_soft_static", counts="static"),
     }
     if include is not None:
         missing = [n for n in include if n not in variants]

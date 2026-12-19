@@ -185,3 +185,29 @@ def test_gather_ptr():
     assert gather_ptr(ptr, np.array([0, 2])).tolist() == [0, 1, 2, 3, 4]
     assert gather_ptr(ptr, np.array([1])).tolist() == []
     assert gather_ptr(ptr, np.array([3, 0])).tolist() == [5, 0, 1]
+
+
+def test_static_counts_take_top_scores_without_batch_update(index):
+    strat = SceneGraphStrategy(index, "soft", counts="static")
+    strat.commit(np.arange(0, 100))
+    cand = np.arange(100, index.n_images)
+    res = strat.select(cand, 50, np.random.default_rng(4))
+    elig = cand[index.eligible[cand]]                      # referência: escores com n_R, desempate pela mesma ordem
+    ranks = np.empty(elig.size, dtype=np.int64)
+    ranks[np.random.default_rng(4).permutation(elig.size)] = np.arange(elig.size)
+    sc, _ = strat._scores_for(elig, strat.counts)
+    order = sorted(range(elig.size), key=lambda i: (-round(float(sc[i]), 12), ranks[i]))[:50]
+    assert res.indices[:res.n_scored].tolist() == elig[order].tolist()
+    s1, s2, s3 = (1, 1, 2), (3, 2, 4), (5, 3, 6)
+    graphs = [mk_graph([(*s2, 0.9), (*s3, 0.9)]),                           # base: massa 0,5 em s2
+              mk_graph([(*s1, 0.9)]), mk_graph([(*s1, 0.9)]), mk_graph([(*s2, 0.9)])]
+    ix = build_subgraph_index(mk_store(graphs))
+    picks = {}
+    for mode in ("incremental", "static"):
+        st = SceneGraphStrategy(ix, "soft", counts=mode)
+        st.commit(np.array([0]))
+        picks[mode] = set(st.select(np.array([1, 2, 3]), 2, np.random.default_rng(0)).indices.tolist())
+    assert picks["static"] == {1, 2}                       # escores 1, 1 e 0,75: repete s1 no lote
+    assert picks["incremental"] in ({1, 3}, {2, 3})        # após a 1ª, a outra com s1 cai para 0,5
+    with pytest.raises(ValueError):
+        SceneGraphStrategy(index, "soft", counts="nope")

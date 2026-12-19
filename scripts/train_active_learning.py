@@ -50,7 +50,7 @@ from sgal.plots import load_metrics_csv, plot_coverage
 
 TASK = {"nabirds": "classification", "catsdogs": "classification", "vg": "contrastive", "gqa": "contrastive"}
 MODEL = {"classification": "ResNet-50", "contrastive": "CLIP ViT-B/16"}
-VARIANTS = ["sg_soft_triple", "sg_hard_triple", "sg_soft_mean", "sg_soft_nbr", "random"]
+VARIANTS = ["sg_soft_triple", "sg_hard_triple", "sg_soft_mean", "sg_soft_nbr", "sg_soft_static", "random"]
 GQA_QUESTIONS = ["questions1.2/train_balanced_questions.json", "questions1.2/val_balanced_questions.json",
                  "questions1.2/testdev_balanced_questions.json"]
 COVERAGE_KEYS = ("cov_all", "cov_plus", "cov_minus", "F_coverage", "n_covered_sigs", "pred_entropy")
@@ -70,7 +70,7 @@ def main():
     p.add_argument("--variants", nargs="+", default=["sg_soft_triple", "random"], choices=VARIANTS,
                    help="estratégias treinadas: sg_soft_triple (padrão, penalização suave), as ablações "
                         "sg_hard_triple (penalização dura), sg_soft_mean (escore por média), sg_soft_nbr "
-                        "(assinatura com vizinhança) e o controle random")
+                        "(assinatura com vizinhança), sg_soft_static (contagens estáticas) e o controle random")
     p.add_argument("--test-size", type=int, default=5000, help="imagens de teste sorteadas com semente fixa")
     p.add_argument("--epochs", type=int, default=None, help="padrão: 30 (ResNet-50) ou 10 (CLIP)")
     p.add_argument("--batch-size", type=int, default=None, help="padrão: 64")

@@ -34,7 +34,7 @@ g- sem faixa pode ser executado com `--band-width 0.8` ou com `--gminus-min 0`, 
 
 ### Opções removidas em 03/12/2026
 
-Sem penalização (`sg_none_triple`), contagens estáticas (`sg_soft_static`, a variante `counts = static` do pseudo-algoritmo), assinatura por categorias (`sg_soft_cat`, `--category-map`), `top1` (`--gplus-mode`), filtro próprio de vizinhança (`neighbor_min_conf`) e os modos de confiança `geomean`, `predicate` e `min` (`--conf-mode`). Comandos que usam essas opções passam a terminar em erro. Os relatórios gravados antes em `analysis/` continuam com os mesmos números, mas os novos JSON não têm mais a chave do modo de confiança.
+Sem penalização (`sg_none_triple`), contagens estáticas (`sg_soft_static`, a variante `counts = static` do pseudo-algoritmo, restabelecida em 18/12/2026, ver "Comparações e análise estatística"), assinatura por categorias (`sg_soft_cat`, `--category-map`), `top1` (`--gplus-mode`), filtro próprio de vizinhança (`neighbor_min_conf`) e os modos de confiança `geomean`, `predicate` e `min` (`--conf-mode`). Comandos que usam essas opções passam a terminar em erro. Os relatórios gravados antes em `analysis/` continuam com os mesmos números, mas os novos JSON não têm mais a chave do modo de confiança.
 
 ## Escala das confianças entre geradores (decidido em 03/12/2026)
 
@@ -104,7 +104,25 @@ Foi pedido treinar modelos sobre a base rotulada, o que amplia o escopo anterior
 - **Medidas**: recall das tripletas distintas de referência nas 20, 50 e 100 melhores arestas (média por imagem), precisão das arestas em g+, na faixa de g- e no restante (na escala de `--align-to`), e divergência de Jensen-Shannon entre os predicados das 20 melhores arestas e os da referência.
 - **Controle**: as mesmas medidas com as arestas da imagem seguinte da amostra, o que dá o acerto ao acaso.
 - **Imagens**: só entram as válidas, com arestas e com ao menos uma tripla de referência expressível. As imagens do GQA fora de train e val não têm grafo anotado.
-- **Não executado**: a comparação não foi rodada com os grafos reais. Os números da seção "Verificação por classe dos grafos gerados no VG" vieram de outro procedimento (com `vg150_cache.json`) e não devem ser comparados diretamente com estes.
+- **Executado em 17/12/2026**: VG (RelTR, EGTR e Pix2Grp) e GQA (RelTR e EGTR), com `tau+` de 0,80, 0,70 e 0,60. Os resultados estão em `analysis/relatorio_analises.md`. Os números da seção "Verificação por classe dos grafos gerados no VG" vieram de outro procedimento (com `vg150_cache.json`) e não devem ser comparados diretamente com estes.
+
+## Comparações e análise estatística (18/12/2026)
+
+Comparações da proposta (`sg_soft_triple`) previstas para a tese e o que o repositório calcula para cada uma:
+
+| Comparação | Variantes | Métricas |
+|---|---|---|
+| Contagens atualizadas a cada imagem contra contagens estáticas | `sg_soft_triple` e `sg_soft_static` | AULC, repetição dentro do lote (`intra_repeat_rate`) e cobertura |
+| Penalização suave contra regra dura | `sg_soft_triple` e `sg_hard_triple` | AULC, curvas dos últimos ciclos e fração do lote por preenchimento (`fill_frac`) |
+| Assinatura de tripla contra assinatura com vizinhança de 1 salto | `sg_soft_triple` e `sg_soft_nbr` | AULC e curvas de aprendizado |
+| Proposta contra a seleção aleatória | `sg_soft_triple` e `random` | ΔAULC e desempenho final |
+
+- **Contagens estáticas restabelecidas**: `SceneGraphStrategy(counts="static")`, variante `sg_soft_static`. O escore de cada candidata é calculado uma única vez com as contagens da base (`n = n_R`), e o lote é formado pelas candidatas de maior escore, com o mesmo desempate e o mesmo preenchimento (`pseudo-algoritmo.md`, variante `counts = static`). Reverte a remoção de 03/12/2026 para essa variante, a pedido do usuário. A variante passa a rodar por padrão em `run_experiment.py`.
+- **AULC**: área sob a curva da métrica em função das imagens rotuladas, pela regra do trapézio e dividida pela extensão do eixo (`sgal.plots.aulc`). Fica na unidade da métrica, como a altura média da curva, e inclui a base inicial. Nas métricas por lote (`intra_repeat_rate`, `fill_frac`), que não existem no ciclo 0, a curva começa no ciclo 1.
+- **Comparação pareada**: `sgal.plots.paired_comparison` compara a proposta com cada alternativa, semente a semente, na AULC e no último ciclo. Reporta a média e o desvio da proposta, da alternativa e da diferença, e em quantas sementes a proposta é melhor (maior, ou menor em `repeat_rate`, `intra_repeat_rate`, `fill_frac` e `redundancy`). Saídas: `figuras/comparacao_pareada.csv` em cada execução de `run_experiment.py` (cobertura, cobertura de g+ e de g-, `F_coverage`, repetição dentro do lote e preenchimento) e `comparacao_pareada.csv` em `plot_training.py` (métrica principal, por dataset, modelo e gerador). ΔAULC é a coluna `delta_mean` com `stat = aulc`.
+- **Desvio padrão**: passou a ser o amostral (`ddof = 1`) em todas as figuras e tabelas. Antes era o populacional, cerca de 18% menor com três sementes.
+- **Últimos ciclos**: `figuras/cobertura_ultimos_ciclos.png` mostra cobertura, cobertura de g+, `F_coverage` e `fill_frac` só nos ciclos acima da metade do total, com o eixo vertical ajustado aos dados.
+- **Pendentes**: a eficiência de anotação, que precisa de definição (por exemplo, imagens necessárias para atingir o desempenho final do aleatório), o bootstrap sobre as consultas de teste, que exige gravar o resultado de cada consulta no treino, e as estratégias de incerteza, diversidade, representatividade e híbridas, previstas para uma etapa posterior.
 
 ## Outras decisões de implementação
 

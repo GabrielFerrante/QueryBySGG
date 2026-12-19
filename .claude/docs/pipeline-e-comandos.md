@@ -91,7 +91,7 @@ python scripts/run_experiment.py --graphs graphs/coco_reltr --out runs \
 - Faixa livre de g- (ablação), com limite inferior inclusivo e superior exclusivo: `--gminus-min 0.2 --gminus-max 0.4`. Os limites entram no nome da subpasta (`_gm0.2-0.4`).
 - Usar os mesmos limiares na análise e na execução.
 - Pasta: cada execução grava em `--out/<dataset>_<sgg>_tau<τ+>_bw<largura>[_gm<lo>-<hi>]_c<ciclos>_b<orçamento>_i<base inicial>`, por exemplo `runs/coco_reltr_tau0.8_bw0.2_c10_b500_i500`. Repetir a mesma combinação sobrescreve a pasta. Sementes e `--include` não entram no nome.
-- Saídas: `metrics.csv`, `ledger_<variante>_seed<s>.json`, `config.json` e `figuras/` com `cobertura.png`, `cobertura_final.png`, `cobertura_curvas.csv` e `cobertura_final.csv`.
+- Saídas: `metrics.csv`, `ledger_<variante>_seed<s>.json`, `config.json` e `figuras/` com `cobertura.png`, `cobertura_final.png`, `cobertura_ultimos_ciclos.png`, `cobertura_curvas.csv`, `cobertura_final.csv`, `cobertura_ultimos_ciclos.csv` e `comparacao_pareada.csv` (proposta contra cada alternativa, semente a semente, na AULC e no último ciclo).
 
 ## 4. Gráficos
 
@@ -121,12 +121,12 @@ python scripts/plot_training.py --runs runs_treino --out figs/treino --formats p
 ```
 
 - Os grafos vêm de `--graphs-root/<dataset>_<sgg>`. Com `--sgg egtr` (ou `pix2grp`, `graphrcnn`), `--graphs-root/<dataset>_reltr` é usado no alinhamento.
-- Ablações: `--variants sg_soft_triple sg_hard_triple sg_soft_mean sg_soft_nbr random`, e a faixa livre de g- com `--gminus-min` e `--gminus-max`.
+- Ablações: `--variants sg_soft_triple sg_hard_triple sg_soft_mean sg_soft_nbr sg_soft_static random`, e a faixa livre de g- com `--gminus-min` e `--gminus-max`.
 - Treino: `--epochs`, `--batch-size`, `--lr`, `--num-workers`, `--device`. Teste: `--test-size` (5000, sorteadas de todo o dataset com semente fixa em todos os datasets).
 - GQA: por padrão lê `questions1.2/{train,val,testdev}_balanced_questions.json` (`--gqa-questions` troca os arquivos). A primeira leitura gera um cache em `<root>/.sgal_cache`.
 - Saídas: as de `run_experiment.py`, mais `split.json`, `train_<variante>_seed<s>_c<ciclo>.json` e `results.csv` (uma linha por estratégia, semente e ciclo). A execução interrompida é retomada sem refazer os treinos gravados.
 - O modelo é treinado do zero em cada ciclo, de 0 (base inicial) a `--cycles`. Com os padrões, são 63 treinos por dataset.
-- `plot_training.py` gera `curvas_desempenho` (por ciclo), `comparativo_desempenho`, `comparativo_cobertura`, `ganho_sobre_aleatorio` e as tabelas CSV.
+- `plot_training.py` gera `curvas_desempenho` (por ciclo), `comparativo_desempenho`, `comparativo_cobertura`, `ganho_sobre_aleatorio`, as tabelas CSV e `comparacao_pareada.csv` (proposta contra cada alternativa na métrica principal, AULC e último ciclo).
 - O CLIP exige `transformers` e baixa os pesos do Hugging Face na primeira execução.
 
 ## Testes

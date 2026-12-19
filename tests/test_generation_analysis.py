@@ -189,7 +189,7 @@ def test_pipeline_end_to_end(tmp_path):
     analyze_graph_store(st, SubgraphConfig()).save_json(str(tmp_path / "report.json"))
     res = run_experiments(st, CycleConfig(n_cycles=4, budget=25, init_size=25), seeds=(0, 1), dataset=ds,
                           out_dir=str(tmp_path / "runs"))
-    assert set(res) == {"random", "sg_soft_triple", "sg_hard_triple", "sg_soft_mean", "sg_soft_nbr"}
+    assert set(res) == {"random", "sg_soft_triple", "sg_hard_triple", "sg_soft_mean", "sg_soft_nbr", "sg_soft_static"}
     cov = {n: np.mean([L.records[L.n_cycles].metrics["cov_all"] for L in r.values()]) for n, r in res.items()}
     assert cov["sg_soft_triple"] > cov["random"]
     assert os.path.exists(tmp_path / "runs" / "metrics.csv") and os.path.exists(tmp_path / "report.json")
@@ -209,7 +209,7 @@ def test_cycle_plots(tmp_path):
     assert {"panel.png", "panel.pdf", "cov_all.png", "gain_cov_all.png", "overlap_jaccard.png",
             "final_summary.csv"} <= names
     assert all(os.path.getsize(p) > 1500 for p in paths if p.endswith((".png", ".pdf")))
-    j = np.loadtxt(str(tmp_path / "f" / "overlap_jaccard.csv"), delimiter=",", skiprows=1, usecols=range(1, 6))
+    j = np.loadtxt(str(tmp_path / "f" / "overlap_jaccard.csv"), delimiter=",", skiprows=1, usecols=range(1, 7))
     assert np.allclose(np.diag(j), 1.0) and np.allclose(j, j.T)
 
 
@@ -226,7 +226,7 @@ def test_coverage_plots_and_run_dir_name(tmp_path):
     run_experiments(st, cyc, seeds=[0, 1], out_dir=str(tmp_path / "r"))
     rows = load_metrics_csv(str(tmp_path / "r" / "metrics.csv"))
     paths = plot_coverage(rows, str(tmp_path / "f"), title="coco, egtr")
-    assert {os.path.basename(p) for p in paths} == {"cobertura.png", "cobertura_final.png"}
+    assert {os.path.basename(p) for p in paths} == {"cobertura.png", "cobertura_final.png", "cobertura_ultimos_ciclos.png"}
     assert all(os.path.getsize(p) > 2000 for p in paths)
     curves = list(_csv.DictReader(open(tmp_path / "f" / "cobertura_curvas.csv", encoding="utf-8")))
     assert {r["metric"] for r in curves} == {"cov_all", "gain_cov_all", "cov_plus", "cov_minus", "F_coverage", "n_new_sigs"}
@@ -237,7 +237,12 @@ def test_coverage_plots_and_run_dir_name(tmp_path):
     assert abs(float(row[("cov_all", "sg_soft_triple", "3")]["mean"]) - 100 * soft) < 1e-6      # em porcentagem
     assert abs(float(row[("gain_cov_all", "sg_soft_triple", "3")]["mean"]) - 100 * (soft - rnd)) < 1e-6
     final = list(_csv.DictReader(open(tmp_path / "f" / "cobertura_final.csv", encoding="utf-8")))
-    assert len(final) == 3 * 5 and {r["metric"] for r in final} == {"cov_all", "cov_plus", "cov_minus"}
+    assert len(final) == 3 * 6 and {r["metric"] for r in final} == {"cov_all", "cov_plus", "cov_minus"}
+    last = list(_csv.DictReader(open(tmp_path / "f" / "cobertura_ultimos_ciclos.csv", encoding="utf-8")))
+    assert {r["cycle"] for r in last} == {"2", "3"} and "fill_frac" in {r["metric"] for r in last}
+    paired = list(_csv.DictReader(open(tmp_path / "f" / "comparacao_pareada.csv", encoding="utf-8")))
+    assert {r["alternative"] for r in paired} == {"random", "sg_hard_triple", "sg_soft_mean", "sg_soft_nbr", "sg_soft_static"}
+    assert {r["stat"] for r in paired} == {"aulc", "final"} and all(r["n_seeds"] == "2" for r in paired)
 
 
 def test_compare_datasets(tmp_path):

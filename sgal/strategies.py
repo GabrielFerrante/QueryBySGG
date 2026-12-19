@@ -9,6 +9,8 @@ Opções:
 
 * ``penalty``: ``soft`` (padrão) e ``hard`` (ablação: só é pontuada a imagem em que ``n(s) = 0`` para todo ``s``).
 * ``score_mode``: ``sum`` (padrão, ganho marginal da cobertura) e ``mean`` (ablação: média sobre as assinaturas).
+* ``counts``: ``incremental`` (padrão) e ``static`` (ablação: o escore é calculado uma única vez com as contagens da
+  base, e o lote é formado pelas candidatas de maior escore, sem atualização a cada imagem escolhida).
 
 As contagens acompanham o conjunto rotulado, que cresce a cada ciclo, e o lote em construção.
 
@@ -37,6 +39,7 @@ from .subgraphs import SubgraphIndex
 
 PENALTIES = ("soft", "hard")
 SCORE_MODES = ("sum", "mean")
+COUNT_MODES = ("incremental", "static")
 
 _HK = np.zeros(1)                       # tabela H_0, H_1, ..., ampliada sob demanda
 
@@ -110,12 +113,13 @@ class SceneGraphStrategy(SelectionStrategy):
     """Seleção por cobertura de relações principais (subgrafos g+ e g-)."""
 
     def __init__(self, index: SubgraphIndex, penalty: str = "soft", name: Optional[str] = None,
-                 score_mode: str = "sum"):
-        for what, value, options in (("penalty", penalty, PENALTIES), ("score_mode", score_mode, SCORE_MODES)):
+                 score_mode: str = "sum", counts: str = "incremental"):
+        for what, value, options in (("penalty", penalty, PENALTIES), ("score_mode", score_mode, SCORE_MODES),
+                                     ("counts", counts, COUNT_MODES)):
             if value not in options:
                 raise ValueError(f"{what} inválida: {value!r}. Opções: {options}")
         self.index = index
-        self.penalty, self.score_mode = penalty, score_mode
+        self.penalty, self.score_mode, self.count_mode = penalty, score_mode, counts
         self.name = name or f"sg_{penalty}_{index.cfg.signature}"
         self.counts = np.zeros(index.n_signatures, dtype=np.float64)        # n_R: soma das massas da base
 
@@ -173,6 +177,9 @@ class SceneGraphStrategy(SelectionStrategy):
         heapq.heapify(heap)
 
         sel, sel_sc = [], []
+        if self.count_mode == "static":                   # escores fixos em n_R: as maiores entram, sem atualização
+            top = heapq.nsmallest(budget, heap)
+            sel, sel_sc, heap = [i for _, _, i in top], [-neg for neg, _, _ in top], []
         while heap and len(sel) < budget:
             neg, rk, img = heapq.heappop(heap)
             cur = self._score_one(img, work)

@@ -223,6 +223,7 @@ F(T) = soma sobre s de [ H(n_R(s) + soma de m_I(s) para I em T) - H(n_R(s)) ]
 - **Escore por média** (`sg_soft_mean`): o escore é a média dos ganhos, e não a soma.
 - **Regra dura** (`sg_hard_triple`): só são pontuadas as imagens em que todas as assinaturas têm `n(s) = 0`. O preenchimento usa apenas imagens inelegíveis, e o lote pode ficar menor que o orçamento.
 - **Vizinhança de 1 salto** (`sg_soft_nbr`): a assinatura inclui, além da tripla, as arestas vizinhas que estão em `g+` ou na faixa de `g-`.
+- **Contagens estáticas** (`sg_soft_static`): o escore é calculado uma única vez com as contagens da base, sem atualização a cada imagem escolhida, e entram as candidatas de maior escore.
 - **Faixa livre de g-** (`--gminus-min` e `--gminus-max`): o limite inferior é inclusivo e o superior é exclusivo, sem passar do limiar de `g+`. Um grafo de uma única aresta é sempre aproveitado.
 - **g- sem faixa** (`--band-width 0.8`): `g-` é a aresta de menor confiança do grafo.
 
@@ -237,10 +238,13 @@ Os limiares são configuráveis por `--tau-plus` e `--band-width`. A especifica�
 | `sg_hard_triple` | ablação de penalidade: regra dura |
 | `sg_soft_mean` | ablação de escore: média sobre as assinaturas |
 | `sg_soft_nbr` | ablação de assinatura: tripla com vizinhança de 1 salto |
+| `sg_soft_static` | ablação de contagens: estáticas, só da base rotulada |
 
 ## Métricas de seleção
 
 Calculadas com uma assinatura de referência fixa (tripla), independente da variante, para permitir comparação justa: `cov_all`, `cov_plus` e `cov_minus` (fração das assinaturas do pool já cobertas), `F_coverage`, `n_covered_sigs`, `repeat_rate`, `intra_repeat_rate`, `fill_frac`, `ineligible_frac_pool`, `select_seconds`, `n_new_sigs`, `redundancy`, `eligible_frac_batch`, `tail_share_batch` e `pred_entropy`.
+
+As variantes são comparadas com a proposta semente a semente, na AULC (área sob a curva em função das imagens rotuladas, dividida pela extensão do eixo) e no último ciclo, com média, desvio padrão amostral e o número de sementes em que a proposta é melhor (`figuras/comparacao_pareada.csv`).
 
 ## Testes
 

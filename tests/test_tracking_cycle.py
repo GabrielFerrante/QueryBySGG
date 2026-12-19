@@ -169,7 +169,7 @@ def test_run_experiments_writes_outputs(store, tmp_path):
 
 def test_build_variants_contents(store):
     names = list(build_variants(store))
-    assert names == ["random", "sg_soft_triple", "sg_hard_triple", "sg_soft_mean", "sg_soft_nbr"]
+    assert names == ["random", "sg_soft_triple", "sg_hard_triple", "sg_soft_mean", "sg_soft_nbr", "sg_soft_static"]
     with pytest.raises(KeyError):
         build_variants(store, include=["nope"])
 

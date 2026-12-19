@@ -1,4 +1,4 @@
-"""Executa os ciclos de seleção (caso padrão e ablações de penalidade e de assinatura).
+"""Executa os ciclos de seleção (caso padrão e ablações de penalidade, de escore, de assinatura e de contagens).
 
 Exemplos para os grafos gerados em ``F:/GRAFOS`` (ambiente ``sg``)::
 
@@ -9,6 +9,8 @@ Exemplos para os grafos gerados em ``F:/GRAFOS`` (ambiente ``sg``)::
     python scripts/run_experiment.py --graphs F:/GRAFOS/vg_reltr --out runs --cycles 10 --budget 500 --init-size 500 --seeds 42 43 44 --dataset vg --root G:/BASES/vg --vg-relationships scene_graphs.json --save-labels --no-sgg-check
 
     python scripts/run_experiment.py --graphs F:/GRAFOS/vg_egtr --align-ref F:/GRAFOS/vg_reltr --out runs --cycles 10 --budget 500 --init-size 500 --seeds 42 43 44 --dataset vg --root G:/BASES/vg --vg-relationships scene_graphs.json --save-labels --no-sgg-check
+
+    python scripts/run_experiment.py --graphs F:/GRAFOS/vg_pix2grp --align-ref F:/GRAFOS/vg_reltr --out runs --cycles 10 --budget 500 --init-size 500 --seeds 42 43 44 --dataset vg --root G:/BASES/vg --vg-relationships scene_graphs.json --save-labels --no-sgg-check
 
     python scripts/run_experiment.py --graphs F:/GRAFOS/gqa_reltr --out runs --cycles 10 --budget 500 --init-size 500 --seeds 42 43 44 --dataset gqa --root G:/BASES/GQA --no-sgg-check
 
@@ -31,7 +33,9 @@ Sem ``--dataset``, o oráculo não é consultado (o registro guarda apenas os í
 verdadeiro (legendas e, no VG, o grafo de referência) é revelado após cada seleção.
 Saídas na subpasta: ``metrics.csv`` (uma linha por variante, semente e ciclo), ``ledger_<variante>_seed<s>.json``,
 ``config.json`` e, em ``figuras/``, os gráficos de cobertura (``cobertura.png`` com as curvas por imagens rotuladas e
-``cobertura_final.png`` com o último ciclo), com os números em ``cobertura_curvas.csv`` e ``cobertura_final.csv``.
+``cobertura_final.png`` com o último ciclo e ``cobertura_ultimos_ciclos.png`` com a metade final dos ciclos), com os
+números em ``cobertura_curvas.csv``, ``cobertura_final.csv`` e ``cobertura_ultimos_ciclos.csv``, e
+``comparacao_pareada.csv``, com a proposta contra cada alternativa, semente a semente, na AULC e no último ciclo.
 Os demais gráficos continuam em ``plot_results.py``.
 """
 import argparse

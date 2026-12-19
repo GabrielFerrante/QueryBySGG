@@ -406,11 +406,11 @@ def plot_report(report: DistributionReport, out_dir: str) -> List[str]:
     cnt = cnt[cnt > 0]
     fig, a = plt.subplots(1, 2, figsize=(9, 3.6))
     a.flat[0].loglog(np.arange(1, cnt.size + 1), cnt, marker=".")
-    a.flat[0].set_xlabel("posto do predicado"); a.flat[0].set_ylabel("arestas"); a.flat[0].set_title("predicados (cauda longa)")
+    a.flat[0].set_xlabel("rank do predicado"); a.flat[0].set_ylabel("arestas"); a.flat[0].set_title("predicados (cauda longa)")
     f = np.sort(report.arrays["sig_img_freq"])[::-1]
     f = f[f > 0]
     a.flat[1].loglog(np.arange(1, f.size + 1), f)
-    a.flat[1].set_xlabel("posto da assinatura (tripla)"); a.flat[1].set_ylabel("imagens"); a.flat[1].set_title("assinaturas")
+    a.flat[1].set_xlabel("rank da assinatura (tripla)"); a.flat[1].set_ylabel("imagens"); a.flat[1].set_title("assinaturas")
     finish(fig, "tails")
     return paths
 
